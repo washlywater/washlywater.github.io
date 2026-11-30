@@ -277,7 +277,7 @@ Metrik dihitung saat diminta dari seluruh koleksi. Untuk lebih dari ±50.000 pem
 | `MIDTRANS_IS_PRODUCTION` | param | `false` (sandbox) / `true` |
 | `ADMIN_EMAILS` | param | sama dengan daftar admin di `firestore.rules` & `auth-config.js`, dipisah koma |
 | `PLAY_PACKAGE_NAME` | param | `com.washly.app` |
-| `APP_URL` | param | `https://washlywater.github.io/` (tujuan kembali dari Midtrans) |
+| `APP_URL` | param | `https://washlywatersupply.com/` (tujuan kembali dari Midtrans) |
 | `NTFY_TOPIC` | param | opsional, sama dengan `notify.ntfyTopic` |
 
 Parameter diisi di `functions/.env.washpipe-93f48` (file ini **jangan** di-commit; sudah diabaikan oleh `.gitignore`), contoh:
@@ -285,7 +285,7 @@ Parameter diisi di `functions/.env.washpipe-93f48` (file ini **jangan** di-commi
 MIDTRANS_IS_PRODUCTION=false
 ADMIN_EMAILS=admin1@contoh.org,admin2@contoh.org
 PLAY_PACKAGE_NAME=com.washly.app
-APP_URL=https://washlywater.github.io/
+APP_URL=https://washlywatersupply.com/
 ```
 Akses Google Play memakai **service account bawaan Cloud Functions** (tanpa file kunci): lihat §7.5.
 
@@ -309,7 +309,7 @@ firebase deploy --only firestore:rules,functions --project washpipe-93f48
 ### 7.4 Midtrans
 1. Dashboard Midtrans (Sandbox) → *Settings → Payment → Notification URL*:
    `https://asia-southeast2-washpipe-93f48.cloudfunctions.net/midtransWebhook`
-2. *Finish/Unfinish/Error Redirect URL*: `https://washlywater.github.io/?billing=finish` (aplikasi juga mengirim `callbacks.finish` per transaksi).
+2. *Finish/Unfinish/Error Redirect URL*: `https://washlywatersupply.com/?billing=finish` (aplikasi juga mengirim `callbacks.finish` per transaksi).
 3. *Snap Preferences*: aktifkan QRIS, Virtual Account, GoPay/ShopeePay/e-wallet, kartu kredit/debit.
 4. Uji dengan simulator pembayaran Sandbox, lalu ganti ke kunci Production dan `MIDTRANS_IS_PRODUCTION=true`.
 5. Refund dilakukan dari Dashboard Midtrans. Notifikasinya otomatis memperbarui WASHLY.

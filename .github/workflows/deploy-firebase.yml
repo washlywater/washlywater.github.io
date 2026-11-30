@@ -65,7 +65,7 @@ jobs:
             echo "ADMIN_EMAILS=$ADMINS"
             echo "MIDTRANS_IS_PRODUCTION=${{ vars.MIDTRANS_IS_PRODUCTION || 'false' }}"
             echo "PLAY_PACKAGE_NAME=com.washly.app"
-            echo "APP_URL=https://washlywater.github.io/"
+            echo "APP_URL=https://washlywatersupply.com/"
             echo "NTFY_TOPIC=${{ vars.NTFY_TOPIC || '' }}"
             echo "FIRESTORE_REGION=$FREG"
           } > "functions/.env.$PROJECT_ID"

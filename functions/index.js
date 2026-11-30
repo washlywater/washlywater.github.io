@@ -20,7 +20,7 @@ const MIDTRANS_SIGNATURE_KEY = defineSecret('MIDTRANS_SIGNATURE_KEY'); // Signat
 const MIDTRANS_IS_PRODUCTION = defineString('MIDTRANS_IS_PRODUCTION', { default: 'false' });
 const PLAY_PACKAGE_NAME = defineString('PLAY_PACKAGE_NAME', { default: 'com.washly.app' });
 const ADMIN_EMAILS = defineString('ADMIN_EMAILS', { description: 'Email admin dipisah koma (sama dengan firestore.rules)' });
-const APP_URL = defineString('APP_URL', { default: 'https://washlywater.github.io/' });
+const APP_URL = defineString('APP_URL', { default: 'https://washlywatersupply.com/' });
 const NTFY_TOPIC = defineString('NTFY_TOPIC', { default: '' });
 // Trigger Firestore harus berada di region yang sama dengan database Firestore (diisi otomatis oleh alur deploy)
 const FIRESTORE_REGION = defineString('FIRESTORE_REGION', { default: 'asia-southeast2' });

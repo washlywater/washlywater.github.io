@@ -6,7 +6,7 @@ Bagian yang bisa dikerjakan dari sisi kode **sudah selesai**:
 |---|---|
 | ✅ | **AAB & APK 1.4.0 (versionCode 5)** sudah ditandatangani dengan kunci upload WASHLY (`WASHLY-1.4.0-release.aab`, `WASHLY-1.4.0-release.apk`) |
 | ✅ | Berisi semua pembaruan terbaru: paket FREE/PRO, pratinjau laporan & DED bertanda air, hidrolis Ø dalam, jaringan loop, catatan tanggung jawab |
-| ✅ | Situs, kebijakan privasi, syarat, refund & halaman hapus akun tayang di https://washlywater.github.io/ |
+| ✅ | Situs, kebijakan privasi, syarat, refund & halaman hapus akun tayang di https://washlywatersupply.com/ |
 | ✅ | Aturan Firestore & Cloud Functions sudah ter-deploy otomatis (tidak perlu publish manual lagi) |
 | ✅ | Di Android, langganan PRO **hanya** lewat Google Play Billing (Midtrans/VA/transfer disembunyikan, sesuai kebijakan Google Play) |
 
@@ -62,7 +62,7 @@ Lalu buka **Grow → Store presence → Main store listing**:
 * **Feature graphic:** `feature-graphic-1024x500.png`
 * **Phone screenshots:** screenshot dari Langkah 4 (atau draf di folder `screenshots/`).
 * **Category:** Productivity · **Email:** `washlywater@gmail.com`
-* **Privacy policy:** `https://washlywater.github.io/privacy.html`
+* **Privacy policy:** `https://washlywatersupply.com/privacy.html`
 
 ## Langkah 7 — Buat akun untuk reviewer Google (5 menit)
 Reviewer Google perlu bisa masuk ke aplikasi. Akun baru langsung aktif (paket FREE); agar reviewer bisa melihat semua fitur, beri akun ini PRO lewat Dasbor pendapatan → Pengguna & langganan → *Beri PRO* (bila langganan sudah diaktifkan).
@@ -81,7 +81,7 @@ Semuanya di **Policy → App content**.
 | **Target audience** | 18 and over |
 | **News app** | No |
 | **Data safety** | Ikuti tabel di `PLAY-STORE.md` §4. Dienkripsi saat transit: **Yes**. Pengguna bisa minta hapus data: **Yes**. Lokasi presisi & konten pengguna: **dibagikan** (sudah diputuskan). Tidak ada iklan/analitik. |
-| **Account deletion** | Delete account URL: `https://washlywater.github.io/hapus-akun.html` |
+| **Account deletion** | Delete account URL: `https://washlywatersupply.com/hapus-akun.html` |
 | **Government app** | No (kecuali dirilis atas nama instansi pemerintah) |
 | **Financial features / Health** | None |
 
