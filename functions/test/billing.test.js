@@ -464,3 +464,13 @@ test('VA: bila Core API menolak charge, server membuat tagihan Snap khusus VA ba
   assert.equal(r.snapFallback, true); assert.match(r.redirectUrl, /midtrans/); assert.deepEqual(snapReq.enabled_payments, ['bni_va']);
   const pd = (await db.collection('payments').doc(r.orderId).get()).data(); assert.equal(pd.status, 'PENDING'); assert.equal(pd.method, 'snap_va_bni'); assert.match(pd.chargeError, /403/);
 });
+
+test('Klien Midtrans: charge 403 dengan header override notifikasi diulang tanpa header itu', async () => {
+  const { midtransClient } = require('../src/providers');
+  const calls = [];
+  const fetchImpl = async (url, o) => { calls.push(o.headers); const ok = !o.headers['X-Override-Notification'];
+    return { ok, status: ok ? 201 : 403, text: async () => ok ? JSON.stringify({ status_code: '201', va_numbers: [{ va_number: '123' }] }) : '' }; };
+  const c = midtransClient({ serverKey: 'Mid-server-X', isProduction: true, notificationUrl: 'https://x.example/hook', fetchImpl });
+  const r = await c.charge({ a: 1 });
+  assert.equal(r.va_numbers[0].va_number, '123'); assert.equal(calls.length, 2); assert.ok(calls[0]['X-Override-Notification']); assert.ok(!calls[1]['X-Override-Notification']);
+});
