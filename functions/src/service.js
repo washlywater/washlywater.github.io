@@ -174,7 +174,7 @@ function makeService(deps) {
   }
 
   // Terapkan status transaksi yang SUDAH diambil langsung dari API Midtrans.
-  async function applyMidtransStatus(st, source) {
+  async function applyMidtransStatus(st, source, provider = 'midtrans') {
     const orderId = st.order_id; const pref = col('payments').doc(orderId);
     const config = await getConfig(); let result = { orderId, changed: false };
     const newStatus = L.midtransPaymentStatus(st); if (newStatus === 'UNKNOWN') return { ...result, ignored: 'status ' + st.transaction_status };
@@ -185,7 +185,7 @@ function makeService(deps) {
       if (Math.round(Number(st.gross_amount)) !== Math.round(p.amount)) throw new BillingError('failed-precondition', 'Nominal tidak cocok untuk ' + orderId);
       if (st.currency && st.currency !== 'IDR') throw new BillingError('failed-precondition', 'Mata uang tidak cocok');
       const sref = col('subscriptions').doc(p.subscriptionId); const sd = await tx.get(sref); const sub = sd.exists ? { id: sd.id, ...sd.data() } : null;
-      const base = { userId: p.userId, subscriptionId: p.subscriptionId, paymentId: orderId, provider: 'midtrans', planCode: p.planCode, source };
+      const base = { userId: p.userId, subscriptionId: p.subscriptionId, paymentId: orderId, provider, planCode: p.planCode, source };
       const upd = { status: newStatus, transactionId: st.transaction_id || p.transactionId, method: st.payment_type || p.method, providerStatus: st.transaction_status, updatedAt: now() };
       let events = [], nextSub = null;
       if (newStatus === 'PAID') {
@@ -238,6 +238,7 @@ function makeService(deps) {
   async function refreshOrder(auth, { orderId } = {}) {
     const uid = needAuth(auth); const pd = await col('payments').doc(String(orderId || '')).get();
     if (!pd.exists || (pd.data().userId !== uid && !isAdmin(auth))) throw new BillingError('not-found', 'Tagihan tidak ditemukan.');
+    if (pd.data().provider === 'duitku') { await duitkuSync(orderId, 'poll').catch(() => null); return { status: (await col('payments').doc(orderId).get()).data().status }; }
     if (pd.data().provider !== 'midtrans') throw new BillingError('invalid-argument', 'Bukan tagihan web.');
     const st = await (await mt()).getStatus(orderId).catch(() => null);
     if (!st || st.status_code === '404') return { status: pd.data().status };
@@ -251,6 +252,113 @@ function makeService(deps) {
     const r = L.cancelSub({ id: sd.id, ...sd.data() }, now()); if (!r.events.length) return { status: sd.data().status };
     await sref.set(r.sub); await logEvents(r.events, { userId: uid, subscriptionId: sd.id, provider: 'midtrans', actor: uid });
     const ent = await recomputeEntitlement(uid); await notifyFor(uid, r.events, r.sub); return { status: r.sub.status, accessUntil: ent.accessUntil };
+  }
+
+  /* ---------------- WEB: Duitku ---------------- */
+  // Kunci Duitku diisi admin di aplikasi (billing_secrets/duitku, hanya terbaca server)
+  let dkCache = null;
+  async function dk() {
+    if (dkCache && dkCache.at > now() - 30000) return dkCache.client;
+    const d = await col('billing_secrets').doc('duitku').get(); const x = d.exists ? d.data() : null;
+    const client = x && x.merchantCode && x.apiKey && deps.duitkuFactory ? deps.duitkuFactory({ merchantCode: x.merchantCode, apiKey: x.apiKey, isProduction: x.mode === 'production' }) : null;
+    dkCache = { at: now(), client }; return client;
+  }
+  const DK_VA = { BC: 'bca', M2: 'mandiri', I1: 'bni', BR: 'bri', B1: 'cimb', BT: 'permata', BV: 'bsi', A1: 'atm_bersama', NC: 'bnc', AG: 'artha', S1: 'sampoerna', DM: 'danamon', VA: 'maybank' };
+  const DK_QR = ['SP', 'NQ', 'GQ', 'SQ', 'DQ', 'LQ'];
+  async function adminGetDuitku(auth) {
+    needAdmin(auth); const d = await col('billing_secrets').doc('duitku').get(); const x = d.exists ? d.data() : null;
+    return x && x.apiKey ? { configured: true, mode: x.mode, merchantCode: x.merchantCode, apiKeyHint: '…' + String(x.apiKey).slice(-4), updatedAt: x.updatedAt } : { configured: false };
+  }
+  async function adminSetDuitku(auth, data = {}) {
+    needAdmin(auth); if (!deps.duitkuFactory) throw new BillingError('failed-precondition', 'Server belum mendukung Duitku.');
+    const mode = data.mode === 'production' ? 'production' : 'sandbox';
+    const clean = (v) => String(v || '').replace(/[\s​-‍﻿ ]+/g, '').replace(/^["'`]+|["'`]+$/g, '');
+    const merchantCode = clean(data.merchantCode).toUpperCase(), apiKey = clean(data.apiKey);
+    if (!/^[A-Z0-9]{3,20}$/.test(merchantCode)) throw new BillingError('invalid-argument', 'Kode Merchant tidak dikenali. Salin dari Duitku → Proyek Saya → kolom "Kode Merchant" (contoh: D1234).');
+    if (apiKey.length < 16 || apiKey.length > 200 || !/^[\x21-\x7E]+$/.test(apiKey)) throw new BillingError('invalid-argument', 'API Key tidak dikenali. Salin dari Duitku → Proyek Saya → kolom "API Key" (ikon salin).');
+    const config = await getConfig(); const amount = (config.plans.PRO_MONTHLY && config.plans.PRO_MONTHLY.price) || 125000;
+    const c = deps.duitkuFactory({ merchantCode, apiKey, isProduction: mode === 'production' });
+    const r = await c.getMethods(amount).catch(e => ({ ok: false, message: String(e.message || e) }));
+    if (!r.ok) {
+      const other = deps.duitkuFactory({ merchantCode, apiKey, isProduction: mode !== 'production' }); const alt = await other.getMethods(amount).catch(() => ({ ok: false }));
+      if (alt.ok) throw new BillingError('failed-precondition', `Kode Merchant & API Key ini milik ${mode === 'production' ? 'Sandbox' : 'Production'}. Pilih "${mode === 'production' ? 'Sandbox' : 'Production'}" di atas, atau salin kunci dari proyek ${mode === 'production' ? 'Production' : 'Sandbox'} di dashboard Duitku.`);
+      throw new BillingError('failed-precondition', `Duitku menolak Kode Merchant / API Key ini (HTTP ${r.http || '-'}${r.message ? ': ' + r.message : ''}). Pastikan keduanya disalin dari proyek yang sama di Duitku → Proyek Saya, dan proyek itu sudah aktif.`);
+    }
+    if (!r.methods.length) throw new BillingError('failed-precondition', 'Terhubung ke Duitku, tetapi belum ada metode pembayaran aktif di proyek ini. Aktifkan metode (VA/QRIS) di dashboard Duitku, lalu simpan lagi.');
+    const t = now();
+    await col('billing_secrets').doc('duitku').set({ merchantCode, apiKey, mode, updatedAt: t, updatedBy: auth.uid });
+    const prev = (config.duitku && config.duitku.methods) || [];
+    const methods = r.methods.map(m => ({ code: m.code, name: m.name, fee: m.fee, on: prev.find(x => x.code === m.code) ? prev.find(x => x.code === m.code).on !== false : !!(DK_VA[m.code] || DK_QR.includes(m.code)) }));
+    const patch = { duitku: { configured: true, mode, methods, updatedAt: t }, gateway: 'duitku' };
+    const cref = col('billing_config').doc('main'); const cd = await cref.get();
+    if (cd.exists) await cref.set(patch, { merge: true }); else await cref.set({ ...config, enforce: true, ...patch, updatedAt: t, updatedBy: auth.uid });
+    dkCache = null;
+    await audit(auth, 'duitku_keys', 'billing_secrets/duitku', 'Kunci Duitku diperbarui', { mode, merchantCode, methods: methods.length });
+    return { ok: true, mode, merchantCode, apiKeyHint: '…' + apiKey.slice(-4), methods };
+  }
+  async function duitkuCharge(auth, data = {}) {
+    const uid = needAuth(auth); const config = await getConfig(); const D = await dk();
+    if (!D || !config.duitku || !config.duitku.configured) throw new BillingError('failed-precondition', 'Pembayaran online belum disiapkan.');
+    if (!D.isProduction && !isAdmin(auth)) throw new BillingError('failed-precondition', 'Pembayaran online masih dalam uji coba; belum dibuka untuk umum.');
+    if (D.isProduction && !config.paymentsPublic && !isAdmin(auth)) throw new BillingError('failed-precondition', 'Pembayaran online belum dibuka.');
+    const method = String(data.method || '').toUpperCase(); const m = (config.duitku.methods || []).find(x => x.code === method && x.on !== false);
+    if (!m) throw new BillingError('invalid-argument', 'Metode pembayaran tidak tersedia.');
+    const plan = config.plans[String(data.planCode || '')];
+    if (!plan || plan.tier !== 'PRO' || !plan.active) throw new BillingError('invalid-argument', 'Paket tidak tersedia.');
+    const ud = await col('users').doc(uid).get(); const user = ud.exists ? ud.data() : null;
+    if (!user || (!['approved', 'pending'].includes(user.status) && !isAdmin(auth))) throw new BillingError('failed-precondition', 'Akun ditangguhkan atau ditolak admin.');
+    let amount = plan.price, promoCode = null;
+    if (data.promoCode) { const code = String(data.promoCode).toUpperCase().trim(); const pr = config.promo.enabled && config.promo.codes[code];
+      const valid = pr && pr.active && (!pr.validUntil || Date.parse(pr.validUntil) > now()) && (!pr.planCodes.length || pr.planCodes.includes(plan.code));
+      if (!valid) throw new BillingError('invalid-argument', 'Kode promo tidak berlaku.');
+      if (pr.maxUses) { const used = (await col('payments').where('promoCode', '==', code).get()).docs.filter(d => d.data().status === 'PAID').length; if (used >= pr.maxUses) throw new BillingError('invalid-argument', 'Kuota kode promo habis.'); }
+      amount = Math.max(10000, Math.round(plan.price * (100 - pr.percent) / 100)); promoCode = code; }
+    const mine = (await col('payments').where('userId', '==', uid).get()).docs.map(d => d.data());
+    const open = mine.find(p => p.status === 'PENDING' && p.provider === 'duitku' && p.method === 'dk_' + method && p.planCode === plan.code && p.amount === amount && (p.expiresAt || 0) > now() + 10 * 6e4 && (p.va || p.qrString || p.paymentUrl));
+    if (open) return { orderId: open.id, amount: open.amount, method, methodName: m.name, bank: DK_VA[method] || null, va: open.va || null, qrString: open.qrString || null, paymentUrl: open.paymentUrl || null, expiresAt: open.expiresAt, reused: true };
+    if (mine.filter(p => p.status === 'PENDING' && p.createdAt > now() - 36e5).length >= 5) throw new BillingError('resource-exhausted', 'Terlalu banyak tagihan tertunda. Selesaikan atau tunggu tagihan sebelumnya kedaluwarsa.');
+    const orderId = `WDK-${uid.slice(0, 8)}-${now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`.toUpperCase();
+    const hours = config.pendingHours;
+    const pay = { id: orderId, userId: uid, subscriptionId: 'web_' + uid, provider: 'duitku', planCode: plan.code, amount, listPrice: plan.price, currency: 'IDR', promoCode, status: 'PENDING', method: 'dk_' + method, methodName: m.name,
+      transactionId: null, paidAt: null, refundStatus: null, refundAmount: 0, refundedAt: null, invoiceRef: orderId, expiresAt: now() + hours * 36e5, createdAt: now(), updatedAt: now() };
+    if (!D.isProduction) pay.sandbox = true;
+    await col('payments').doc(orderId).set(pay);
+    let r;
+    try { r = await D.inquiry({ orderId, amount, method, productDetails: plan.name.slice(0, 50), email: normEmail(auth.token && auth.token.email || user.email), customerVaName: String(user.name || 'Pelanggan WASHLY').slice(0, 20), expiryMinutes: hours * 60 }); }
+    catch (e) { const detail = String(e && e.message || e).slice(0, 300); await col('payments').doc(orderId).update({ status: 'FAILED', failureReason: 'inquiry_error', chargeError: detail, updatedAt: now() });
+      throw new BillingError('unavailable', 'Tagihan tidak dapat dibuat saat ini. Coba lagi atau pilih metode lain.' + (isAdmin(auth) ? ' [admin] ' + detail : '')); }
+    const upd = { transactionId: r.reference || null, paymentUrl: r.paymentUrl || null, updatedAt: now() };
+    if (r.vaNumber) upd.va = { number: String(r.vaNumber) }; if (r.qrString) upd.qrString = String(r.qrString);
+    await col('payments').doc(orderId).update(upd);
+    await logEvents([{ type: 'payment_initiated', method: 'dk_' + method }], { userId: uid, subscriptionId: pay.subscriptionId, paymentId: orderId, provider: 'duitku', planCode: plan.code, amount });
+    return { orderId, amount, method, methodName: m.name, bank: DK_VA[method] || null, va: upd.va || null, qrString: upd.qrString || null, paymentUrl: upd.paymentUrl, expiresAt: pay.expiresAt };
+  }
+  // Status Duitku → bentuk status bersama (00 lunas, 01 menunggu, 02 batal/gagal)
+  const dkToSt = (orderId, code, amount, reference, method) => ({ order_id: orderId, gross_amount: amount, transaction_id: reference || null, payment_type: method ? 'dk_' + method : undefined,
+    transaction_status: String(code) === '00' ? 'settlement' : String(code) === '01' ? 'pending' : 'cancel', currency: 'IDR' });
+  async function duitkuSync(orderId, source) {
+    const D = await dk(); if (!D) throw new BillingError('failed-precondition', 'Duitku belum disiapkan.');
+    const st = await D.status(orderId);
+    if (st.merchantOrderId && st.merchantOrderId !== orderId) throw new Error('Status Duitku tidak cocok');
+    return applyMidtransStatus(dkToSt(orderId, st.statusCode, st.amount, st.reference), source, 'duitku');
+  }
+  async function handleDuitkuCallback(body) {
+    const D = await dk(); if (!D) throw new BillingError('failed-precondition', 'Duitku belum disiapkan.');
+    if (!D.verifyCallback(body)) throw new BillingError('permission-denied', 'Tanda tangan callback tidak valid');
+    const key = `duitku_${body.merchantOrderId}_${body.resultCode}_${body.reference || ''}`.replace(/[^\w-]/g, '_').slice(0, 300);
+    const wref = col('webhook_events').doc(key); const prev = await wref.get();
+    if (prev.exists && prev.data().status === 'PROCESSED') return { duplicate: true };
+    const payload = { merchantOrderId: body.merchantOrderId, amount: body.amount, resultCode: body.resultCode, reference: body.reference || null, paymentCode: body.paymentCode || null };
+    await wref.set({ provider: 'duitku', eventType: String(body.resultCode), payload, payloadHash: sha256(JSON.stringify(body)), status: 'RECEIVED', receivedAt: now(), attempts: (prev.exists ? prev.data().attempts || 0 : 0) + 1 });
+    try {
+      // Sumber kebenaran: API status Duitku; bila tidak terjangkau, pakai isi callback yang tanda tangannya sudah terverifikasi
+      let st = null; try { st = await D.status(body.merchantOrderId); } catch (e) { st = null; }
+      const s2 = st && st.statusCode ? dkToSt(body.merchantOrderId, st.statusCode, st.amount != null ? st.amount : body.amount, st.reference || body.reference, body.paymentCode)
+        : dkToSt(body.merchantOrderId, String(body.resultCode) === '00' ? '00' : '02', body.amount, body.reference, body.paymentCode);
+      const r = await applyMidtransStatus(s2, 'webhook', 'duitku');
+      await wref.update({ status: 'PROCESSED', processedAt: now(), verifiedStatus: s2.transaction_status, error: null });
+      return r;
+    } catch (e) { await wref.update({ status: 'FAILED', processedAt: now(), error: String(e.message || e).slice(0, 500) }); throw e; }
   }
 
   /* ---------------- ANDROID: Google Play ---------------- */
@@ -395,7 +503,9 @@ function makeService(deps) {
   async function adminSaveConfig(auth, { config, reason } = {}) {
     needAdmin(auth); const v = validateConfig(config); if (!v.ok) throw new BillingError('invalid-argument', v.errors.join('; '));
     const before = await getConfig();
-    await col('billing_config').doc('main').set({ ...v.config, midtrans: before.midtrans || null, updatedAt: now(), updatedBy: auth.uid });
+    const bd = before.duitku || null; const nd = v.config.duitku || {};
+    const duitku = bd ? { ...bd, methods: (bd.methods || []).map(m => { const x = (nd.methods || []).find(y => y.code === m.code); return { ...m, on: x ? x.on !== false : m.on !== false }; }) } : null;
+    await col('billing_config').doc('main').set({ ...v.config, midtrans: before.midtrans || null, duitku, gateway: duitku && duitku.configured && v.config.gateway === 'duitku' ? 'duitku' : 'midtrans', updatedAt: now(), updatedBy: auth.uid });
     await audit(auth, 'config', 'billing_config/main', String(reason || '').slice(0, 300), { before: { enforce: before.enforce, plans: before.plans, freeLimits: before.freeLimits }, after: { enforce: v.config.enforce, plans: v.config.plans, freeLimits: v.config.freeLimits } });
     // Hak akses semua pengguna dihitung ulang (fitur per paket bisa berubah)
     const users = (await col('users').get()).docs; for (const u of users) await recomputeEntitlement(u.id, v.config);
@@ -559,7 +669,7 @@ function makeService(deps) {
   async function refreshMe(auth) { const uid = needAuth(auth); return { entitlement: await recomputeEntitlement(uid) }; }
 
   return { BillingError, getConfig, recomputeEntitlement, recountUsage, createCheckout, verifyMidtransSignature, handleMidtransNotification, applyMidtransStatus, refreshOrder, cancelWeb,
-    playVerify, handleRtdn, sweep, adminGetMidtrans, adminSetMidtrans, createVaCharge, createManualOrder, submitManualProof, adminManualList, adminManualDecide, adminMetrics, adminUsers, adminUserDetail, adminGrant, adminRevoke, adminSaveConfig, myAccountId, refreshMe, findProjectMember, deleteMyAccount, isAdmin };
+    playVerify, handleRtdn, sweep, adminGetMidtrans, adminSetMidtrans, adminGetDuitku, adminSetDuitku, duitkuCharge, handleDuitkuCallback, duitkuSync, createVaCharge, createManualOrder, submitManualProof, adminManualList, adminManualDecide, adminMetrics, adminUsers, adminUserDetail, adminGrant, adminRevoke, adminSaveConfig, myAccountId, refreshMe, findProjectMember, deleteMyAccount, isAdmin };
 }
 
 module.exports = { makeService, BillingError, accountIdFor, sha256 };

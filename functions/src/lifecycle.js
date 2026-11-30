@@ -70,7 +70,7 @@ function sweepSub(sub, config, now) {
   if (!sub || sub.provider === 'google_play') return { sub, events: [] };
   const events = []; let s = sub;
   if (s.status === 'ACTIVE' && s.currentPeriodEnd <= now) {
-    if (s.autoRenew && s.provider === 'midtrans' && config.graceDays > 0) { s = { ...s, status: 'GRACE_PERIOD', graceEndsAt: s.currentPeriodEnd + config.graceDays * DAY, updatedAt: now }; events.push({ type: 'grace_period_started' }); }
+    if (s.autoRenew && (s.provider === 'midtrans' || s.provider === 'duitku') && config.graceDays > 0) { s = { ...s, status: 'GRACE_PERIOD', graceEndsAt: s.currentPeriodEnd + config.graceDays * DAY, updatedAt: now }; events.push({ type: 'grace_period_started' }); }
     else { s = { ...s, status: 'EXPIRED', updatedAt: now }; events.push({ type: 'subscription_expired' }); }
   }
   if (s.status === 'GRACE_PERIOD' && (s.graceEndsAt || 0) <= now) { s = { ...s, status: 'EXPIRED', updatedAt: now }; events.push({ type: 'grace_period_ended' }, { type: 'subscription_expired' }); }

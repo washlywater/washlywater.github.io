@@ -12,7 +12,7 @@ Pemetaan GPS, analisis hidrolis, BoQ/RAB, dan gambar DED jaringan air bersih dal
 ## Langganan WASHLY PRO (FREE / PRO bulanan / PRO tahunan)
 Paket FREE memuat alat dasar: peta & survei GPS, analisis hidrolis, kalkulator kebutuhan air, perhitungan pompa dasar, BoQ & RAB umum, cetak laporan tanpa RAB, dan 3 proyek cloud. PRO membuka semuanya: cetak RAB & DED, tanda tangan elektronik, ganti logo, kalkulator debit sumber & daya pompa, spesifikasi pompa & paket all-in, desain pengolahan air, RAB lanjutan (SHS/IKK, spesifikasi, edit item), penulangan & jembatan pipa, rehabilitasi, analisis air tanah, profil DEM, gambar manual, mode AI, dan proyek cloud tanpa batas.
 Akun baru langsung aktif (FREE) tanpa persetujuan admin. Setiap proyek privat (ditegakkan di server): hanya pemilik, admin, dan tim yang ditunjuk pemilik yang bisa melihatnya. Tim yang ditunjuk bisa melihat semua lembar & menandatangani tanpa bisa mengubah. Pemilik PRO menunjuk tim sendiri lewat e-mail.
-Pembayaran web lewat **Midtrans**, Android lewat **Google Play Billing**; status PRO diverifikasi server (Cloud Functions) dan berlaku di semua perangkat. Admin punya **dasbor pendapatan** (MRR, ARR, ARPPU, konversi, churn, grafik) dan bisa mengubah harga tanpa deploy.
+Pembayaran web lewat **Duitku** (VA & QRIS langsung di aplikasi; Midtrans sebagai cadangan), Android lewat **Google Play Billing**; status PRO diverifikasi server (Cloud Functions) dan berlaku di semua perangkat. Admin punya **dasbor pendapatan** (MRR, ARR, ARPPU, konversi, churn, grafik) dan bisa mengubah harga tanpa deploy.
 Belum aktif sampai Cloud Functions di-deploy dan `billing.enabled` dinyalakan. Panduan lengkap, skema database, dan hasil uji ada di **[BILLING.md](BILLING.md)**.
 
 ## Bahasa Indonesia / English

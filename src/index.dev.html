@@ -9341,7 +9341,7 @@ const BILLING_DEFAULT = {
 };
 const SUB_STATUS = { FREE: 'Gratis', ACTIVE: 'Aktif', PENDING: 'Menunggu pembayaran', PAST_DUE: 'Pembayaran tertunggak', GRACE_PERIOD: 'Masa tenggang', CANCELED: 'Dibatalkan (aktif sampai akhir periode)', EXPIRED: 'Berakhir', REFUNDED: 'Dana dikembalikan' };
 const PAY_STATUS = { PENDING: 'Menunggu', PAID: 'Lunas', FAILED: 'Gagal', EXPIRED: 'Kedaluwarsa', CANCELED: 'Dibatalkan', REFUNDED: 'Refund' };
-const PROVIDER = { midtrans: 'Web (Midtrans)', manual: 'Transfer bank/QRIS', google_play: 'Google Play', admin: 'Pemberian admin' };
+const PROVIDER = { midtrans: 'Web (Midtrans)', duitku: 'Web (Duitku)', manual: 'Transfer bank/QRIS', google_play: 'Google Play', admin: 'Pemberian admin' };
 const dateTxt = (t) => t ? new Date(t).toLocaleDateString(LOCALE, { day: '2-digit', month: 'short', year: 'numeric' }) : '–';
 
 // ---- Penyimpan hak akses (satu-satunya tempat aplikasi bertanya "boleh pakai fitur X?")
@@ -9366,8 +9366,13 @@ const billingAvailable = (api) => AUTH_MODE === 'firebase' && !!(api && api.db) 
 // false: belum dibuka · 'admin': uji coba (Sandbox) khusus admin · true/tidak diisi: dibuka untuk semua
 const paymentsOpen = () => { const p = BILLING_CFG.payments; if (p === undefined || p === true) return true; if (p === false) return false;
   // 'admin': Midtrans diatur dari aplikasi; admin selalu bisa menguji, pengguna lain hanya saat mode Production & dibuka admin
-  const st = Billing.get(); const c = st.config || {}; const M = c.midtrans;
+  const st = Billing.get(); const c = st.config || {}; const M = gatewayOf(c) === 'duitku' ? c.duitku : c.midtrans;
   return !!(M && M.configured) && (!!st.admin || (M.mode === 'production' && c.paymentsPublic === true)); };
+// Gateway pembayaran web yang aktif: Duitku (bila sudah dihubungkan admin) atau Midtrans
+function gatewayOf(c) { return c && c.gateway === 'duitku' && c.duitku && c.duitku.configured ? 'duitku' : 'midtrans'; }
+// Kode metode Duitku: VA bank & QRIS
+const DK_VA = { BC: 'bca', M2: 'mandiri', I1: 'bni', BR: 'bri', B1: 'cimb', BT: 'permata', BV: 'bsi', A1: 'atm_bersama', NC: 'bnc', AG: 'artha', S1: 'sampoerna', DM: 'danamon', VA: 'maybank' };
+const DK_QR = ['SP', 'NQ', 'GQ', 'SQ', 'DQ', 'LQ'];
 const serverOn = () => BILLING_CFG.functions === true || paymentsOpen(); // Cloud Functions sudah di-deploy (dasbor admin, Beri PRO)
 // Transfer bank/QRIS manual (dikonfirmasi admin): hanya di web; aplikasi Android wajib Google Play Billing
 const manualOpen = (cfg) => !IS_NATIVE && serverOn() && !!(cfg && cfg.manual && cfg.manual.enabled);
@@ -9380,7 +9385,7 @@ function shrinkImage(file, max = 1280, q = 0.72) {
     im.onload = () => { const k = Math.min(1, max / Math.max(im.width, im.height)); const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
       const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', q)); }; im.src = r.result; }; r.readAsDataURL(file); });
 }
-const VA_BANK = { bca: 'BCA', bni: 'BNI', bri: 'BRI', mandiri: 'Mandiri', permata: 'Permata', cimb: 'CIMB Niaga' };
+const VA_BANK = { bca: 'BCA', bni: 'BNI', bri: 'BRI', mandiri: 'Mandiri', permata: 'Permata', cimb: 'CIMB Niaga', bsi: 'BSI', atm_bersama: 'ATM Bersama', bnc: 'Bank Neo Commerce', artha: 'Artha Graha', sampoerna: 'Sahabat Sampoerna', danamon: 'Danamon', maybank: 'Maybank' };
 const VA_STEPS = {
   bca: ['Buka BCA mobile / KlikBCA → m-Transfer → BCA Virtual Account.', 'Masukkan nomor Virtual Account di atas.', 'Periksa nama tagihan & nominal, lalu konfirmasi dengan PIN.'],
   bni: ['Buka BNI Mobile Banking → Transfer → Virtual Account Billing.', 'Masukkan nomor Virtual Account di atas.', 'Periksa tagihan, lalu konfirmasi.'],
@@ -9388,27 +9393,33 @@ const VA_STEPS = {
   permata: ['Buka PermataMobile X → Bayar Tagihan → Virtual Account.', 'Masukkan nomor Virtual Account di atas.', 'Periksa tagihan, lalu konfirmasi.'],
   mandiri: ["Buka Livin' by Mandiri → Bayar → cari 'Midtrans' atau masukkan kode perusahaan (biller code).", 'Masukkan kode bayar (bill key) di atas.', 'Periksa tagihan, lalu konfirmasi dengan PIN.'],
   cimb: ['Buka OCTO Mobile → Transfer → Virtual Account.', 'Masukkan nomor Virtual Account di atas.', 'Periksa tagihan, lalu konfirmasi.'],
+  any: ['Buka m-banking / ATM bank Anda → Transfer / Bayar → Virtual Account.', 'Masukkan nomor Virtual Account di atas.', 'Periksa nama tagihan & nominal, lalu konfirmasi.'],
+  qris: ['Buka aplikasi m-banking atau e-wallet yang mendukung QRIS (GoPay, OVO, DANA, ShopeePay, m-banking).', 'Pilih Bayar / Scan QR, lalu pindai kode QR di atas (atau simpan gambar lalu unggah).', 'Periksa nominal, lalu konfirmasi.'],
 };
 // Nomor Virtual Account dari Midtrans; PRO aktif otomatis lewat webhook setelah dibayar
 function VaDialog({ order, cfg, onClose }) {
   const b = useBilling(); const plan = cfg.plans[order.planCode] || {}; const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
-  const paid = Billing.isPro() && b.ent && b.ent.provider === 'midtrans' && (b.ent.updatedAt || 0) >= (order.createdAt || 0) - 1000;
+  const paid = Billing.isPro() && b.ent && ['midtrans', 'duitku'].includes(b.ent.provider) && (b.ent.updatedAt || 0) >= (order.createdAt || 0) - 1000;
+  const isDk = order.provider === 'duitku'; const qrRef = useRef(null);
+  useEffect(() => { if (order.qrString && !order.va && qrRef.current && window.QRCode) { qrRef.current.innerHTML = ''; new window.QRCode(qrRef.current, { text: order.qrString, width: 220, height: 220, colorDark: '#000000', colorLight: '#ffffff' }); } }, [order.qrString, paid]);
+  const title = order.qrString && !order.va ? (order.methodName || 'QRIS') : 'Virtual Account ' + (VA_BANK[order.bank] || order.methodName || order.bank || '');
   const copy = (t) => { try { navigator.clipboard.writeText(String(t)); } catch (e) {} };
   const check = async () => { setBusy(true); setMsg(''); try { const r = await callFn('billingRefreshOrder', { orderId: order.orderId }); setMsg(r.status === 'PAID' ? 'Pembayaran terverifikasi. Selamat datang di WASHLY PRO!' : r.status === 'PENDING' ? 'Belum ada pembayaran yang masuk. Status diperbarui otomatis begitu bank mengonfirmasi.' : 'Tagihan ini tidak aktif lagi (' + (PAY_STATUS[r.status] || r.status) + '). Silakan buat tagihan baru.'); } catch (e) { setMsg(e.message || String(e)); } setBusy(false); };
   const va = order.va || {};
   return <div className="fixed inset-0 z-[2350] bg-black/40 flex items-center justify-center p-3" onClick={onClose}>
     <div id="va-dlg" className="bg-white rounded-lg w-full max-w-lg max-h-[94vh] flex flex-col" onClick={e => e.stopPropagation()}>
-      <div className="flex items-center gap-2 px-5 py-3 border-b border-line"><Icon name="Landmark" size={17} className="text-aqua-600" /><h2 className="font-semibold flex-1">Virtual Account {VA_BANK[order.bank] || order.bank}</h2><Btn icon="X" onClick={onClose} title="Tutup" /></div>
+      <div className="flex items-center gap-2 px-5 py-3 border-b border-line"><Icon name={order.qrString && !order.va ? 'QrCode' : 'Landmark'} size={17} className="text-aqua-600" /><h2 className="font-semibold flex-1">{title}</h2><Btn icon="X" onClick={onClose} title="Tutup" /></div>
       <div className="p-5 overflow-y-auto space-y-3 text-[13px]">
         {paid ? <div id="va-paid" className="rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 px-3 py-3 font-semibold">Pembayaran diterima. WASHLY PRO Anda sudah aktif.</div> : <>
         <div className="rounded-lg bg-deep text-white p-4">
-          {order.bank === 'mandiri' ? <><div className="text-[12px] text-aqua-100">Kode perusahaan (biller code)</div><div className="flex items-center gap-2"><span className="text-[20px] font-bold font-mono" data-noi18n>{va.billerCode}</span><button type="button" className="text-[12px] underline text-aqua-100" onClick={() => copy(va.billerCode)}>salin</button></div>
+          {order.qrString && !order.va ? <><div className="text-[12px] text-aqua-100 mb-2">Pindai dengan aplikasi m-banking / e-wallet (QRIS)</div><div className="bg-white rounded p-2 inline-block"><div id="qr-pay" ref={qrRef} className="w-[220px] h-[220px]">{!window.QRCode && <a className="text-aqua-700 underline text-[12px]" href={order.paymentUrl} target="_blank" rel="noopener">Buka kode QR</a>}</div></div></>
+          : order.bank === 'mandiri' && !isDk ? <><div className="text-[12px] text-aqua-100">Kode perusahaan (biller code)</div><div className="flex items-center gap-2"><span className="text-[20px] font-bold font-mono" data-noi18n>{va.billerCode}</span><button type="button" className="text-[12px] underline text-aqua-100" onClick={() => copy(va.billerCode)}>salin</button></div>
             <div className="text-[12px] text-aqua-100 mt-1">Kode bayar (bill key)</div><div className="flex items-center gap-2"><span id="va-number" className="text-[22px] font-bold font-mono" data-noi18n>{va.billKey}</span><button type="button" className="text-[12px] underline text-aqua-100" onClick={() => copy(va.billKey)}>salin</button></div></>
-          : <><div className="text-[12px] text-aqua-100">Nomor Virtual Account {VA_BANK[order.bank]}</div><div className="flex items-center gap-2"><span id="va-number" className="text-[22px] font-bold font-mono tracking-wide" data-noi18n>{va.number}</span><button type="button" className="text-[12px] underline text-aqua-100" onClick={() => copy(va.number)}>salin</button></div></>}
+          : <><div className="text-[12px] text-aqua-100">Nomor Virtual Account {VA_BANK[order.bank] || order.methodName}</div><div className="flex items-center gap-2"><span id="va-number" className="text-[22px] font-bold font-mono tracking-wide" data-noi18n>{va.number}</span><button type="button" className="text-[12px] underline text-aqua-100" onClick={() => copy(va.number)}>salin</button></div></>}
           <div className="mt-2 text-[12px] text-aqua-100">{plan.name || order.planCode} · <b className="text-white text-[15px] num">{rp(order.amount)}</b></div>
           <div className="text-[11.5px] text-aqua-100">Bayar sebelum {order.expiresAt ? new Date(order.expiresAt).toLocaleString(LOCALE, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–'}</div></div>
-        <ol className="list-decimal pl-5 space-y-1 text-slate-700">{(VA_STEPS[order.bank] || VA_STEPS.bca).map((t, i) => <li key={i}>{t}</li>)}</ol>
-        <p className="text-slate-600">Bisa juga dibayar dari bank lain lewat menu transfer antarbank (biaya sesuai bank Anda). PRO aktif <b>otomatis</b> beberapa saat setelah bank mengonfirmasi pembayaran; halaman ini ikut berubah.</p>
+        <ol className="list-decimal pl-5 space-y-1 text-slate-700">{(order.qrString && !order.va ? VA_STEPS.qris : isDk ? (order.bank && order.bank !== 'mandiri' && VA_STEPS[order.bank]) || VA_STEPS.any : (VA_STEPS[order.bank] || VA_STEPS.bca)).map((t, i) => <li key={i}>{t}</li>)}</ol>
+        <p className="text-slate-600">{order.qrString && !order.va ? '' : 'Bisa juga dibayar dari bank lain lewat menu transfer antarbank (biaya sesuai bank Anda). '}PRO aktif <b>otomatis</b> beberapa saat setelah pembayaran terkonfirmasi; halaman ini ikut berubah.</p>
         {msg && <div className="rounded-md bg-aqua-50 border border-aqua-200 px-3 py-2">{msg}</div>}
         <Btn id="va-check" variant="outline" icon="RefreshCw" className="w-full justify-center" disabled={busy} onClick={check}>{busy ? 'Memeriksa…' : 'Saya sudah bayar — cek status'}</Btn></>}
       </div></div></div>;
@@ -9416,14 +9427,20 @@ function VaDialog({ order, cfg, onClose }) {
 // Pilihan metode pembayaran web
 function PayMethodDialog({ plan, cfg, onPick, onClose, busy }) {
   const banks = (cfg.va && cfg.va.enabled !== false ? cfg.va.banks : []) || [];
+  const dk = gatewayOf(cfg) === 'duitku'; const dms = dk ? (cfg.duitku.methods || []).filter(m => m.on !== false) : [];
+  const dVa = dms.filter(m => DK_VA[m.code]), dOther = dms.filter(m => !DK_VA[m.code]);
   return <div className="fixed inset-0 z-[2340] bg-black/40 flex items-center justify-center p-3" onClick={onClose}>
     <div id="method-dlg" className="bg-white rounded-lg w-full max-w-md max-h-[94vh] flex flex-col" onClick={e => e.stopPropagation()}>
       <div className="flex items-center gap-2 px-5 py-3 border-b border-line"><Icon name="Wallet" size={17} className="text-aqua-600" /><h2 className="font-semibold flex-1">Pilih metode pembayaran</h2><Btn icon="X" onClick={onClose} title="Tutup" /></div>
       <div className="p-5 overflow-y-auto space-y-3 text-[13px]">
         <div className="rounded-md bg-ground px-3 py-2">{plan.name} · <b className="num">{rp(plan.price)}</b></div>
-        {paymentsOpen() && banks.length > 0 && <div><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Virtual Account (konfirmasi otomatis)</div>
+        {paymentsOpen() && dk && dVa.length > 0 && <div><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Virtual Account (konfirmasi otomatis)</div>
+          <div className="grid grid-cols-3 gap-2">{dVa.map(m => <button key={m.code} id={'dk-' + m.code} type="button" disabled={!!busy} onClick={() => onPick('dk', m.code)} className="rounded-md border border-line hover:border-aqua-500 px-2 py-3 font-semibold disabled:opacity-50 text-[12.5px]">{busy === 'dk-' + m.code ? '…' : VA_BANK[DK_VA[m.code]] || m.name}</button>)}</div></div>}
+        {paymentsOpen() && dk && dOther.length > 0 && <div><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">QRIS & e-wallet (konfirmasi otomatis)</div>
+          <div className="grid grid-cols-2 gap-2">{dOther.map(m => <button key={m.code} id={'dk-' + m.code} type="button" disabled={!!busy} onClick={() => onPick('dk', m.code)} className="rounded-md border border-line hover:border-aqua-500 px-2 py-3 font-semibold disabled:opacity-50 text-[12.5px]">{busy === 'dk-' + m.code ? '…' : m.name}</button>)}</div></div>}
+        {paymentsOpen() && !dk && banks.length > 0 && <div><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Virtual Account (konfirmasi otomatis)</div>
           <div className="grid grid-cols-3 gap-2">{banks.map(bk => <button key={bk} id={'va-' + bk} type="button" disabled={!!busy} onClick={() => onPick('va', bk)} className="rounded-md border border-line hover:border-aqua-500 px-2 py-3 font-semibold disabled:opacity-50">{busy === 'va-' + bk ? '…' : VA_BANK[bk]}</button>)}</div></div>}
-        {paymentsOpen() && <button id="pay-snap" type="button" disabled={!!busy} onClick={() => onPick('snap')} className="w-full text-left rounded-md border border-line hover:border-aqua-500 px-3 py-2.5 disabled:opacity-50"><b>QRIS, e-wallet & kartu</b><div className="text-[12px] text-slate-500">GoPay, ShopeePay, QRIS, kartu kredit/debit · lewat halaman aman Midtrans</div></button>}
+        {paymentsOpen() && !dk && <button id="pay-snap" type="button" disabled={!!busy} onClick={() => onPick('snap')} className="w-full text-left rounded-md border border-line hover:border-aqua-500 px-3 py-2.5 disabled:opacity-50"><b>QRIS, e-wallet & kartu</b><div className="text-[12px] text-slate-500">GoPay, ShopeePay, QRIS, kartu kredit/debit · lewat halaman aman Midtrans</div></button>}
         {manualOpen(cfg) && <button id="pay-manual" type="button" disabled={!!busy} onClick={() => onPick('manual')} className="w-full text-left rounded-md border border-line hover:border-aqua-500 px-3 py-2.5 disabled:opacity-50"><b>Transfer bank manual</b><div className="text-[12px] text-slate-500">Dikonfirmasi admin (biasanya &lt; 1×24 jam)</div></button>}
       </div></div></div>;
 }
@@ -9561,8 +9578,11 @@ function PricingDialog({ user, onClose }) {
   const [manual, setManual] = useState(null); const [choose, setChoose] = useState(null); const [vaOrder, setVaOrder] = useState(null);
   const startSnap = async (p) => { const r = await callFn('billingCheckout', { planCode: p.code, promoCode: promo.trim() || undefined });
     try { sessionStorage.setItem('washly-pending-order', r.orderId); } catch (e) {} window.location.assign(r.redirectUrl); };
-  const pick = async (kind, bank) => { const p = choose; setErr(''); setBusy(kind === 'va' ? 'va-' + bank : kind);
+  const pick = async (kind, bank) => { const p = choose; setErr(''); setBusy(kind === 'va' ? 'va-' + bank : kind === 'dk' ? 'dk-' + bank : kind);
     try {
+      if (kind === 'dk') { const r = await callFn('billingDuitkuCharge', { planCode: p.code, method: bank, promoCode: promo.trim() || undefined });
+        if (!r.va && !r.qrString && r.paymentUrl) { try { sessionStorage.setItem('washly-pending-order', r.orderId); } catch (e) {} window.location.assign(r.paymentUrl); return; }
+        setChoose(null); setVaOrder({ ...r, provider: 'duitku', planCode: p.code, createdAt: Date.now() }); setBusy(''); return; }
       if (kind === 'va') { const r = await callFn('billingVaCharge', { planCode: p.code, bank }); if (r.redirectUrl) { try { sessionStorage.setItem('washly-pending-order', r.orderId); } catch (e) {} window.location.assign(r.redirectUrl); return; } setChoose(null); setVaOrder({ ...r, planCode: p.code, createdAt: Date.now() }); }
       else if (kind === 'manual') { const r = await callFn('manualOrder', { planCode: p.code }); setChoose(null); setManual({ ...r, planCode: p.code }); }
       else { await startSnap(p); return; }
@@ -9717,7 +9737,18 @@ function AdminBillingDialog({ onClose }) {
   const tabs = [['overview', 'Pendapatan & pelanggan', 'ChartColumn'], ['online', 'Pembayaran online', 'CreditCard'], ['manual', 'Konfirmasi transfer', 'Landmark'], ['users', 'Pengguna & langganan', 'Users'], ['config', 'Paket & harga', 'Settings2']];
   const [mt, setMt] = useState(null); const [mf, setMf] = useState({ mode: 'sandbox', serverKey: '', signatureKey: '' }); const [mtMsg, setMtMsg] = useState(''); const [testVa, setTestVa] = useState(null);
   const loadMt = async () => { try { const r = await callFn('adminGetMidtrans'); setMt(r); if (r.mode) setMf(f => ({ ...f, mode: r.mode })); } catch (e) { setErr(e.message); } };
-  useEffect(() => { if (tab === 'online') loadMt(); }, [tab]);
+  const [dk, setDk] = useState(null); const [df, setDf] = useState({ mode: 'production', merchantCode: '', apiKey: '' }); const [dkMsg, setDkMsg] = useState('');
+  const loadDk = async () => { try { const r = await callFn('adminGetDuitku'); setDk(r); if (r.mode) setDf(f => ({ ...f, mode: r.mode, merchantCode: r.merchantCode || f.merchantCode })); } catch (e) { setDk({ configured: false }); } };
+  useEffect(() => { if (tab === 'online') { loadMt(); loadDk(); } }, [tab]);
+  const saveDk = async () => { setErr(''); setDkMsg(''); setBusy('dk'); try { const r = await callFn('adminSetDuitku', df);
+      setDkMsg(`Terhubung ke Duitku ${r.mode === 'production' ? 'Production' : 'Sandbox'} ✓ (Kode Merchant ${r.merchantCode}, API Key ${r.apiKeyHint}). ${r.methods.length} metode pembayaran ditemukan.`);
+      setCfg(c => ({ ...c, gateway: 'duitku', duitku: { configured: true, mode: r.mode, methods: r.methods } })); setDf(f => ({ ...f, apiKey: '' })); await loadDk(); }
+    catch (e) { setErr(e.message); } setBusy(''); };
+  const setDkOn = (code, on) => setCfg(c => ({ ...c, duitku: { ...c.duitku, methods: (c.duitku.methods || []).map(m => m.code === code ? { ...m, on } : m) } }));
+  const saveDkMethods = async () => { setErr(''); setBusy('dkm'); try { const r = await callFn('adminBillingConfig', { config: cfg, reason: 'Pilihan metode Duitku' }); setCfg(r.config); setDkMsg('Pilihan metode pembayaran disimpan ✓'); } catch (e) { setErr(e.message); } setBusy(''); };
+  const testDk = async () => { setErr(''); setBusy('tdk'); try { const ms = ((cfg.duitku && cfg.duitku.methods) || []).filter(m => m.on !== false); const m = ms.find(x => DK_VA[x.code]) || ms[0];
+      if (!m) throw new Error('Belum ada metode pembayaran yang dicentang.');
+      const r = await callFn('billingDuitkuCharge', { planCode: 'PRO_MONTHLY', method: m.code }); setTestVa({ ...r, provider: 'duitku', planCode: 'PRO_MONTHLY', createdAt: Date.now() }); } catch (e) { setErr(e.message); } setBusy(''); };
   const saveMt = async () => { setErr(''); setMtMsg(''); setBusy('mt'); try { const r = await callFn('adminSetMidtrans', mf); setMtMsg(`Terhubung ke Midtrans ${r.mode === 'production' ? 'Production' : 'Sandbox'} ✓ (Server Key ${r.serverKeyHint}${r.signatureKeyHint ? ', Signature Key ' + r.signatureKeyHint : ''}).` + (r.coreApi === false ? ' Catatan: akun Midtrans ini belum mengizinkan Core API, jadi tombol Virtual Account langsung di aplikasi dimatikan. Pengguna tetap bisa membayar dengan VA, QRIS, GoPay & kartu lewat halaman pembayaran Midtrans. Isi juga Signature Secret Key agar konfirmasi pembayaran otomatis.' : '')); setMf(f => ({ ...f, serverKey: '', signatureKey: '' })); await loadMt(); } catch (e) { setErr(e.message); } setBusy(''); };
   const testPay = async () => { setErr(''); setBusy('tp'); try { const r = await callFn('billingVaCharge', { planCode: 'PRO_MONTHLY', bank: 'bni' }); if (r.redirectUrl) { setErr('Nomor VA langsung DITOLAK Midtrans, jadi pengguna dialihkan ke halaman Midtrans. Jawaban Midtrans: ' + (r.adminDetail || '(tidak ada detail)') + '. Kirim teks ini ke support Midtrans dan minta Core API / Virtual Account diaktifkan untuk akun Production Anda.'); setBusy(''); return; } setTestVa({ ...r, planCode: 'PRO_MONTHLY', createdAt: Date.now() }); } catch (e) { setErr(e.message); } setBusy(''); };
   const setPublic = async (on) => { setErr(''); setBusy('pub'); try { const nc = { ...cfg, paymentsPublic: on }; const r = await callFn('adminBillingConfig', { config: nc, reason: on ? 'Buka pembayaran online untuk semua' : 'Tutup pembayaran online untuk umum' }); setCfg(r.config); } catch (e) { setErr(e.message); } setBusy(''); };
@@ -9768,6 +9799,29 @@ function AdminBillingDialog({ onClose }) {
         </>}
         {tab === 'online' && <div className="space-y-3 max-w-3xl">
           {testVa && <VaDialog order={testVa} cfg={b.config || BILLING_DEFAULT} onClose={() => setTestVa(null)} />}
+          <div id="dk-status" className={'rounded-lg border p-3 ' + (dk && dk.configured ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200')}>
+            {!dk ? 'Memuat…' : dk.configured ? <><b>Duitku terhubung · {dk.mode === 'production' ? 'Production (uang sungguhan)' : 'Sandbox (uji coba)'}</b><div className="text-[12px] text-slate-600">Kode Merchant {dk.merchantCode} · API Key {dk.apiKeyHint} · diperbarui {dk.updatedAt ? new Date(dk.updatedAt).toLocaleString(LOCALE) : '–'} · gateway aktif: <b>{gatewayOf(cfg) === 'duitku' ? 'Duitku' : 'Midtrans'}</b></div></>
+              : <b>Duitku belum terhubung. Ikuti langkah di bawah.</b>}</div>
+          {dkMsg && <div className="rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 px-3 py-2">{dkMsg}</div>}
+          <div className="rounded-lg border border-line bg-white p-3 space-y-2">
+            <b>Hubungkan Duitku</b>
+            <ol className="list-decimal pl-5 text-[12.5px] text-slate-700 space-y-1">
+              <li>Masuk ke <a className="text-aqua-700 underline" href="https://dashboard.duitku.com" target="_blank" rel="noopener">dashboard.duitku.com</a> → menu <b>Proyek Saya</b> → <b>Tambah Proyek</b> (bila belum ada). Isi alamat website: <span className="font-mono" data-noi18n>https://washlywater.github.io</span>.</li>
+              <li>Bila diminta <b>Callback URL</b>, isi: <span className="font-mono break-all" data-noi18n>https://asia-southeast2-washpipe-93f48.cloudfunctions.net/duitkuCallback</span> (WASHLY juga mengirimkannya otomatis di setiap transaksi).</li>
+              <li>Di daftar proyek, salin <b>Kode Merchant</b> (contoh D1234) dan <b>API Key</b>, tempel di bawah, pilih <b>Production</b> (atau Sandbox untuk uji coba), lalu klik <b>Simpan & uji koneksi</b>.</li>
+            </ol>
+            <div className="flex gap-4 text-[13px]">{[['sandbox', 'Sandbox (uji coba)'], ['production', 'Production (uang sungguhan)']].map(([k, l]) => <label key={k} className="flex items-center gap-1.5"><input type="radio" name="dk-mode" checked={df.mode === k} onChange={() => setDf(f => ({ ...f, mode: k }))} />{l}</label>)}</div>
+            <Field label="Kode Merchant"><input id="dk-merchant" autoComplete="off" className="tp-field font-mono" value={df.merchantCode} onChange={e => setDf(f => ({ ...f, merchantCode: e.target.value }))} placeholder="D1234" /></Field>
+            <Field label="API Key"><input id="dk-key" type="password" autoComplete="off" className="tp-field font-mono" value={df.apiKey} onChange={e => setDf(f => ({ ...f, apiKey: e.target.value }))} placeholder={dk && dk.configured ? '(tersimpan ' + dk.apiKeyHint + ' — isi hanya bila ingin mengganti)' : 'tempel API Key proyek'} /></Field>
+            <Btn id="dk-save" variant="primary" icon="PlugZap" disabled={busy === 'dk' || !df.merchantCode.trim() || !df.apiKey.trim()} onClick={saveDk}>{busy === 'dk' ? 'Menguji ke Duitku…' : 'Simpan & uji koneksi'}</Btn>
+            <p className="text-[11.5px] text-slate-500">API Key disimpan hanya di server WASHLY (tidak bisa dibaca dari aplikasi, termasuk oleh admin).</p></div>
+          {cfg.duitku && cfg.duitku.configured && <div className="rounded-lg border border-line bg-white p-3 space-y-2"><b>Metode pembayaran yang ditawarkan</b>
+            <p className="text-[12px] text-slate-500">Daftar diambil dari proyek Duitku Anda (biaya per transaksi menurut Duitku). Centang yang ingin ditampilkan ke pengguna.</p>
+            <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1">{(cfg.duitku.methods || []).map(m => <label key={m.code} className="flex items-center gap-2 text-[12.5px]"><input id={'dkm-' + m.code} type="checkbox" checked={m.on !== false} onChange={e => setDkOn(m.code, e.target.checked)} /><span className="flex-1">{m.name} <span className="text-slate-400 font-mono" data-noi18n>{m.code}</span></span><span className="text-slate-500 num">{m.fee ? rp(m.fee) : ''}</span></label>)}</div>
+            <div className="flex flex-wrap gap-2"><Btn id="dkm-save" variant="primary" icon="Save" disabled={busy === 'dkm'} onClick={saveDkMethods}>Simpan pilihan</Btn>
+              <Btn id="dk-test" variant="outline" icon="FlaskConical" disabled={busy === 'tdk'} onClick={testDk}>{busy === 'tdk' ? 'Membuat tagihan…' : 'Cek VA langsung'}</Btn></div>
+            <p className="text-[11.5px] text-slate-500"><b>Cek VA langsung</b> membuat satu tagihan PRO Bulanan untuk akun admin dengan metode pertama yang dicentang. Tidak perlu dibayar; tagihan kedaluwarsa sendiri.</p></div>}
+          <details id="mt-wrap" className="rounded-lg border border-line bg-white p-3" open={!(cfg.duitku && cfg.duitku.configured)}><summary className="cursor-pointer font-semibold">Midtrans {cfg.duitku && cfg.duitku.configured ? '(tidak dipakai — Duitku aktif)' : ''}</summary><div className="space-y-3 mt-3">
           <div id="mt-status" className={'rounded-lg border p-3 ' + (mt && mt.configured ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200')}>
             {!mt ? 'Memuat…' : mt.configured ? <><b>Midtrans terhubung · {mt.mode === 'production' ? 'Production (uang sungguhan)' : 'Sandbox (uji coba)'}</b><div className="text-[12px] text-slate-600">Server Key {mt.serverKeyHint} · Signature Key {mt.signatureKeyHint || 'belum diisi'} · diperbarui {mt.updatedAt ? new Date(mt.updatedAt).toLocaleString(LOCALE) : '–'}</div></>
               : <b>Midtrans belum terhubung. Ikuti 3 langkah di bawah.</b>}</div>
@@ -9790,8 +9844,9 @@ function AdminBillingDialog({ onClose }) {
           {mt && mt.configured && mt.mode === 'production' && <div className="rounded-lg border border-line bg-white p-3 space-y-2"><b>Cek Virtual Account langsung</b>
             <p className="text-[12.5px] text-slate-600">Membuat satu tagihan VA BNI untuk akun admin guna memastikan nomor VA bisa tampil langsung di WASHLY. <b>Tidak perlu dibayar</b>; tagihan kedaluwarsa sendiri. Bila ditolak, jawaban Midtrans ditampilkan di atas untuk dikirim ke support Midtrans.</p>
             <Btn id="mt-test-prod" variant="outline" icon="FlaskConical" disabled={busy === 'tp'} onClick={testPay}>{busy === 'tp' ? 'Memeriksa…' : 'Cek VA langsung'}</Btn></div>}
-          <div className="rounded-lg border border-line bg-white p-3 space-y-1"><label className="flex items-start gap-2"><input id="mt-public" type="checkbox" className="mt-1" disabled={!(mt && mt.configured && mt.mode === 'production') || busy === 'pub'} checked={!!cfg.paymentsPublic} onChange={e => setPublic(e.target.checked)} />
-            <span><b>Buka pembayaran online untuk semua pengguna</b><br /><span className="text-[12px] text-slate-500">Hanya bisa dinyalakan setelah Midtrans terhubung dalam mode <b>Production</b> (akun Production harus sudah disetujui Midtrans). Pada mode Sandbox, pembayaran hanya untuk admin agar tidak ada yang mendapat PRO gratis lewat simulator.</span></span></label></div>
+          </div></details>
+          <div className="rounded-lg border border-line bg-white p-3 space-y-1"><label className="flex items-start gap-2"><input id="mt-public" type="checkbox" className="mt-1" disabled={!(gatewayOf(cfg) === 'duitku' ? (dk && dk.configured && dk.mode === 'production') : (mt && mt.configured && mt.mode === 'production')) || busy === 'pub'} checked={!!cfg.paymentsPublic} onChange={e => setPublic(e.target.checked)} />
+            <span><b>Buka pembayaran online untuk semua pengguna</b><br /><span className="text-[12px] text-slate-500">Hanya bisa dinyalakan setelah gateway ({gatewayOf(cfg) === 'duitku' ? 'Duitku' : 'Midtrans'}) terhubung dalam mode <b>Production</b>. Pada mode Sandbox, pembayaran hanya untuk admin agar tidak ada yang mendapat PRO gratis lewat simulator.</span></span></label></div>
         </div>}
         {tab === 'manual' && <div className="space-y-2">
           {zoom && <div className="fixed inset-0 z-[2400] bg-black/70 flex items-center justify-center p-4" onClick={() => setZoom('')}><img src={zoom} alt="Bukti transfer" className="max-h-[90vh] max-w-full rounded" /></div>}

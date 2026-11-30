@@ -105,6 +105,9 @@ function validateConfig(input) {
     qris, instructions: str(m.instructions, 500), hours: num(m.hours == null ? 72 : m.hours, 1, 336, 'manual.hours') };
   if (out.manual.enabled && !((out.manual.bankName && out.manual.accountNumber && out.manual.accountName) || out.manual.qris)) errors.push('Transfer manual aktif: isi rekening (bank, nomor, nama) atau unggah QRIS');
   out.paymentsPublic = !!out.paymentsPublic; // buka pembayaran online untuk semua (hanya berlaku pada mode Production)
+  out.duitku = out.duitku && typeof out.duitku === 'object' ? { configured: !!out.duitku.configured, mode: out.duitku.mode === 'production' ? 'production' : 'sandbox', updatedAt: out.duitku.updatedAt || null,
+    methods: (Array.isArray(out.duitku.methods) ? out.duitku.methods : []).filter(m => m && /^[A-Z0-9]{1,4}$/.test(String(m.code))).slice(0, 40).map(m => ({ code: String(m.code), name: String(m.name || m.code).slice(0, 60), fee: Number(m.fee) || 0, on: m.on !== false })) } : null;
+  out.gateway = out.gateway === 'duitku' ? 'duitku' : 'midtrans';
   out.midtrans = out.midtrans && typeof out.midtrans === 'object' ? { configured: !!out.midtrans.configured, mode: out.midtrans.mode === 'production' ? 'production' : 'sandbox', updatedAt: out.midtrans.updatedAt || null } : null;
   out.version = DEFAULT_CONFIG.version;
   return { ok: errors.length === 0, errors, config: out };

@@ -73,4 +73,42 @@ function playClient({ packageName, getAccessToken, fetchImpl = fetch }) {
   };
 }
 
-module.exports = { midtransClient, playClient };
+// Klien Duitku (API v2). Tanda tangan: inquiry = MD5(merchantCode+orderId+amount+apiKey), status = MD5(merchantCode+orderId+apiKey),
+// callback = MD5(merchantCode+amount+orderId+apiKey), daftar metode = SHA256(merchantCode+amount+datetime+apiKey).
+function duitkuClient({ merchantCode, apiKey, isProduction, callbackUrl, returnUrl, fetchImpl = fetch }) {
+  const crypto = require('crypto'); const md5 = (s) => crypto.createHash('md5').update(s).digest('hex'); const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+  const base = isProduction ? 'https://passport.duitku.com/webapi/api/merchant' : 'https://sandbox.duitku.com/webapi/api/merchant';
+  const post = async (path, body) => {
+    const r = await fetchImpl(base + path, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'WASHLY-Billing/1.0' }, body: JSON.stringify(body) });
+    const raw = await r.text().catch(() => ''); let j = null; try { j = JSON.parse(raw); } catch (e) { /* bukan JSON */ }
+    return { http: r.status, ok: r.ok, j: j || {}, text: String(j ? (j.Message || j.message || j.statusMessage || j.responseMessage || '') : raw).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) };
+  };
+  const wib = () => { const d = new Date(Date.now() + 7 * 36e5); return d.toISOString().slice(0, 19).replace('T', ' '); };
+  return {
+    provider: 'duitku', merchantCode, isProduction: !!isProduction,
+    async getMethods(amount) {
+      const datetime = wib(); const r = await post('/paymentmethod/getpaymentmethod', { merchantcode: merchantCode, amount: Math.round(amount), datetime, signature: sha256(merchantCode + Math.round(amount) + datetime + apiKey) });
+      const ok = r.ok && String(r.j.responseCode) === '00';
+      return { ok, http: r.http, message: r.text || (r.j.responseMessage || ''), methods: ok ? (r.j.paymentFee || []).map(m => ({ code: String(m.paymentMethod), name: String(m.paymentName || m.paymentMethod), fee: Number(m.totalFee || 0), image: m.paymentImage || null })) : [] };
+    },
+    async inquiry({ orderId, amount, method, productDetails, email, customerVaName, expiryMinutes, phoneNumber }) {
+      const body = { merchantCode, paymentAmount: Math.round(amount), paymentMethod: method, merchantOrderId: orderId, productDetails, email, customerVaName, phoneNumber: phoneNumber || '',
+        callbackUrl, returnUrl: returnUrl ? returnUrl + (returnUrl.includes('?') ? '&' : '?') + 'billing=finish&order=' + encodeURIComponent(orderId) : undefined, signature: md5(merchantCode + orderId + Math.round(amount) + apiKey), expiryPeriod: expiryMinutes };
+      const r = await post('/v2/inquiry', body);
+      if (!r.ok || String(r.j.statusCode) !== '00') throw new Error('Duitku inquiry ' + r.http + ' ' + (r.j.statusCode || '') + ': ' + (r.text || '(tanpa isi)'));
+      return r.j;
+    },
+    async status(orderId) {
+      const r = await post('/transactionStatus', { merchantCode, merchantOrderId: orderId, signature: md5(merchantCode + orderId + apiKey) });
+      if (!r.ok || !r.j.statusCode) throw new Error('Duitku status ' + r.http + ': ' + (r.text || '(tanpa isi)'));
+      return r.j;
+    },
+    verifyCallback(b) {
+      if (!b || !b.merchantOrderId || b.amount == null || !b.signature || String(b.merchantCode) !== String(merchantCode)) return false;
+      const want = md5(merchantCode + String(b.amount) + b.merchantOrderId + apiKey); const got = String(b.signature).toLowerCase();
+      return want.length === got.length && crypto.timingSafeEqual(Buffer.from(want), Buffer.from(got));
+    },
+  };
+}
+
+module.exports = { midtransClient, playClient, duitkuClient };

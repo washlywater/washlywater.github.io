@@ -397,3 +397,17 @@ cd functions && npm run test:rules
 * User Choice Billing Android (§5).
 * Faktur PDF resmi. Riwayat pembayaran menampilkan nomor order/transaksi sebagai referensi.
 * Agregasi metrik terjadwal untuk data sangat besar.
+
+
+## Duitku (gateway web utama sejak Des 2026)
+
+* **Pengaturan:** Dasbor admin → *Pembayaran online* → *Hubungkan Duitku*: Kode Merchant + API Key dari Duitku → *Proyek Saya*.
+  `adminSetDuitku` menguji kunci ke `paymentmethod/getpaymentmethod` (SHA-256), menyimpan kunci di `billing_secrets/duitku`
+  (hanya server), dan menulis `billing_config.main.duitku = { configured, mode, methods[] }` + `gateway: 'duitku'`.
+  Admin memilih metode yang ditawarkan (bawaan: semua VA & QRIS yang aktif di proyek Duitku).
+* **Transaksi:** `billingDuitkuCharge` → `POST /v2/inquiry` (MD5 merchantCode+orderId+amount+apiKey). Nomor VA (`vaNumber`) atau
+  QRIS (`qrString`, digambar di aplikasi) langsung tampil; tagihan terbuka yang sama dipakai ulang.
+* **Konfirmasi:** callback `duitkuCallback` (URL dikirim per transaksi; juga bisa diisi di proyek Duitku):
+  `https://asia-southeast2-washpipe-93f48.cloudfunctions.net/duitkuCallback`. Tanda tangan MD5 diverifikasi, lalu status
+  dicek ulang ke `transactionStatus` (00 lunas · 01 menunggu · 02 batal). Logika langganan sama dengan Midtrans (`provider: 'duitku'`).
+* Midtrans tetap ada sebagai cadangan (dilipat di dasbor); `gateway` menentukan mana yang dipakai.

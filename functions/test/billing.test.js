@@ -474,3 +474,38 @@ test('Klien Midtrans: charge 403 dengan header override notifikasi diulang tanpa
   const r = await c.charge({ a: 1 });
   assert.equal(r.va_numbers[0].va_number, '123'); assert.equal(calls.length, 2); assert.ok(calls[0]['X-Override-Notification']); assert.ok(!calls[1]['X-Override-Notification']);
 });
+
+test('Duitku: admin menyimpan kunci (diuji ke Duitku), pengguna membuat VA, callback bertanda tangan mengaktifkan PRO', async () => {
+  const crypto = require('crypto'); const { duitkuClient } = require('../src/providers');
+  const db = makeDb(); const calls = []; let statusCode = '01';
+  const fetchImpl = async (url, o) => { const b = JSON.parse(o.body); calls.push([url, b]);
+    const J = (x) => ({ ok: true, status: 200, text: async () => JSON.stringify(x) });
+    if (/getpaymentmethod/.test(url)) return b.merchantcode === 'D1234' ? J({ responseCode: '00', paymentFee: [{ paymentMethod: 'I1', paymentName: 'BNI VA', totalFee: '4000' }, { paymentMethod: 'SP', paymentName: 'ShopeePay QRIS', totalFee: '0' }, { paymentMethod: 'OV', paymentName: 'OVO', totalFee: '0' }] }) : { ok: false, status: 401, text: async () => '{"Message":"Merchant not found"}' };
+    if (/inquiry/.test(url)) { assert.equal(b.signature, crypto.createHash('md5').update('D1234' + b.merchantOrderId + b.paymentAmount + 'APIKEY-1234567890abcdef').digest('hex')); return J({ statusCode: '00', reference: 'REF1', vaNumber: '8800123', paymentUrl: 'https://pay/x' }); }
+    if (/transactionStatus/.test(url)) return J({ merchantOrderId: b.merchantOrderId, reference: 'REF1', amount: '125000', statusCode });
+    throw new Error('url ' + url); };
+  const factory = (o) => duitkuClient({ ...o, callbackUrl: 'https://cb', returnUrl: 'https://app/', fetchImpl });
+  await db.collection('users').doc('boss').set({ email: 'boss@x.org', name: 'Boss', status: 'approved' });
+  await db.collection('users').doc('u').set({ email: 'u@x.org', name: 'U', status: 'approved' });
+  const sv = makeService({ db, now: () => Date.now(), adminEmails: ['boss@x.org'], midtrans: { serverKey: 'NOT_CONFIGURED', isProduction: false, getStatus: async () => null }, duitkuFactory: factory });
+  const A = { uid: 'boss', token: { email: 'boss@x.org', email_verified: true } }, U = { uid: 'u', token: { email: 'u@x.org', email_verified: true } };
+  await assert.rejects(sv.adminSetDuitku(U, { merchantCode: 'D1234', apiKey: 'APIKEY-1234567890abcdef', mode: 'production' }), { code: 'permission-denied' });
+  await assert.rejects(sv.adminSetDuitku(A, { merchantCode: 'D9999', apiKey: 'APIKEY-1234567890abcdef', mode: 'production' }), { code: 'failed-precondition' });
+  const r = await sv.adminSetDuitku(A, { merchantCode: ' d1234 ', apiKey: 'APIKEY-1234567890abcdef\n', mode: 'production' });
+  assert.equal(r.merchantCode, 'D1234'); assert.ok(!JSON.stringify(r).includes('APIKEY-1234567890abcdef'));
+  const cfg = (await db.collection('billing_config').doc('main').get()).data(); assert.equal(cfg.gateway, 'duitku');
+  assert.deepEqual(cfg.duitku.methods.map(m => [m.code, m.on]), [['I1', true], ['SP', true], ['OV', false]]);
+  await assert.rejects(sv.duitkuCharge(U, { planCode: 'PRO_MONTHLY', method: 'I1' }), /belum dibuka/); // belum dibuka untuk umum
+  await db.collection('billing_config').doc('main').set({ paymentsPublic: true }, { merge: true });
+  await assert.rejects(sv.duitkuCharge(U, { planCode: 'PRO_MONTHLY', method: 'OV' }), { code: 'invalid-argument' }); // metode dimatikan
+  const c = await sv.duitkuCharge(U, { planCode: 'PRO_MONTHLY', method: 'I1' });
+  assert.equal(c.va.number, '8800123'); assert.equal(c.amount, 125000); assert.equal(c.bank, 'bni');
+  assert.equal((await sv.duitkuCharge(U, { planCode: 'PRO_MONTHLY', method: 'I1' })).orderId, c.orderId, 'tagihan terbuka dipakai ulang');
+  const sig = (amt) => crypto.createHash('md5').update('D1234' + amt + c.orderId + 'APIKEY-1234567890abcdef').digest('hex');
+  await assert.rejects(sv.handleDuitkuCallback({ merchantCode: 'D1234', amount: '125000', merchantOrderId: c.orderId, resultCode: '00', signature: 'f'.repeat(32) }), { code: 'permission-denied' });
+  statusCode = '00';
+  await sv.handleDuitkuCallback({ merchantCode: 'D1234', amount: '125000', merchantOrderId: c.orderId, resultCode: '00', reference: 'REF1', signature: sig('125000') });
+  assert.equal((await db.collection('payments').doc(c.orderId).get()).data().status, 'PAID');
+  const ent = (await db.collection('entitlements').doc('u').get()).data(); assert.equal(ent.tier, 'PRO');
+  const sub = (await db.collection('subscriptions').doc('web_u').get()).data(); assert.equal(sub.provider, 'duitku');
+});
