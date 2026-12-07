@@ -39766,6 +39766,10 @@ function AdminBillingDialog({
   const saveDk = async () => {
     setErr('');
     setDkMsg('');
+    if (/@|\s/.test(df.merchantCode.trim()) || !/^[A-Za-z0-9]{3,20}$/.test(df.merchantCode.trim())) {
+      setErr('Kolom Kode Merchant berisi "' + df.merchantCode.trim().slice(0, 40) + '" — itu bukan Kode Merchant (kemungkinan terisi otomatis oleh browser). Hapus, lalu salin Kode Merchant dari Duitku → Proyek Saya (contoh: D1234).');
+      return;
+    }
     setBusy('dk');
     try {
       const r = await callFn('adminSetDuitku', df);
@@ -40123,7 +40127,11 @@ function AdminBillingDialog({
     label: "Kode Merchant"
   }, React.createElement("input", {
     id: "dk-merchant",
+    name: "duitku-merchant-code",
     autoComplete: "off",
+    "data-lpignore": "true",
+    "data-1p-ignore": "true",
+    spellCheck: false,
     className: "tp-field font-mono",
     value: df.merchantCode,
     onChange: e => setDf(f => ({
@@ -40135,8 +40143,11 @@ function AdminBillingDialog({
     label: "API Key"
   }, React.createElement("input", {
     id: "dk-key",
+    name: "duitku-api-key",
     type: "password",
-    autoComplete: "off",
+    autoComplete: "new-password",
+    "data-lpignore": "true",
+    "data-1p-ignore": "true",
     className: "tp-field font-mono",
     value: df.apiKey,
     onChange: e => setDf(f => ({
@@ -40230,8 +40241,10 @@ function AdminBillingDialog({
     label: "Server Key"
   }, React.createElement("input", {
     id: "mt-server",
+    name: "midtrans-server-key",
     type: "password",
-    autoComplete: "off",
+    autoComplete: "new-password",
+    "data-lpignore": "true",
     className: "tp-field font-mono",
     value: mf.serverKey,
     onChange: e => setMf(f => ({
@@ -40243,8 +40256,10 @@ function AdminBillingDialog({
     label: "Signature Secret Key"
   }, React.createElement("input", {
     id: "mt-sig",
+    name: "midtrans-signature-key",
     type: "password",
-    autoComplete: "off",
+    autoComplete: "new-password",
+    "data-lpignore": "true",
     className: "tp-field font-mono",
     value: mf.signatureKey,
     onChange: e => setMf(f => ({
