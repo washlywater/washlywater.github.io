@@ -18,7 +18,7 @@ window.TIRTAPLAN_AUTH = {
   // Tidak ada rahasia di sini: kunci server Midtrans & akses Google Play hanya ada di server (Secret Manager).
   billing: { enabled: true, enforce: true, functions: true, payments: "admin", region: "asia-southeast2" },
   // Kontak dukungan yang tampil di halaman depan (wajib untuk verifikasi payment gateway).
-  contact: { phone: "", email: "washlywater@gmail.com", address: "" },
+  contact: { phone: "+62 895-4031-08389", email: "washlywater@gmail.com", address: "Lembang, Kabupaten Bandung Barat, Jawa Barat" },
   // Notifikasi di luar aplikasi (opsional). Kosongkan bila belum dipakai.
   notify: {
     // Push HP/laptop walau aplikasi tertutup lewat aplikasi gratis "ntfy" (ntfy.sh).
