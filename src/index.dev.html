@@ -8593,6 +8593,8 @@ async function makeFirebaseAuth() {
     },
   };
 }
+// Kontak dukungan di halaman depan (diisi di auth-config.js → contact)
+const SITE_CONTACT = (() => { const c = (window.TIRTAPLAN_AUTH || {}).contact || {}; return c.phone || c.address ? c : null; })();
 let AUTH_API = null;
 const getAuthApi = async () => AUTH_API || (AUTH_API = AUTH_MODE === 'firebase' ? await makeFirebaseAuth() : makeLocalAuth());
 
@@ -8607,6 +8609,12 @@ function AuthShell({ children }) {
       </div>
       <div className="bg-white rounded-xl shadow-xl">{children}</div>
       <p className="text-[11.5px] text-aqua-100/80 mt-3 text-center">{AUTH_MODE === 'firebase' ? 'Akun baru langsung aktif dengan paket WASHLY FREE.' : 'Mode lokal: akun tersimpan di perangkat ini saja. Akun pertama menjadi admin perangkat.'}</p>
+      {SITE_CONTACT && <div id="site-contact" className="mt-3 rounded-lg bg-white/10 px-3 py-2.5 text-[12px] text-aqua-100 text-center leading-relaxed">
+        <div className="font-semibold text-white">Kontak & dukungan WASHLY</div>
+        {SITE_CONTACT.phone && <div>Telepon/WhatsApp: <a className="underline text-white" href={'tel:' + SITE_CONTACT.phone.replace(/[^+0-9]/g, '')} data-noi18n>{SITE_CONTACT.phone}</a></div>}
+        {SITE_CONTACT.email && <div>E-mail: <a className="underline text-white" href={'mailto:' + SITE_CONTACT.email} data-noi18n>{SITE_CONTACT.email}</a></div>}
+        {SITE_CONTACT.address && <div>Alamat: <span data-noi18n>{SITE_CONTACT.address}</span></div>}
+      </div>}
       <p className="text-[11.5px] mt-2 text-center"><a id="link-privacy" href="privacy.html" className="text-aqua-100 underline">Kebijakan privasi</a><span className="text-aqua-100/60"> · </span><a href="hapus-akun.html" className="text-aqua-100 underline">Hapus akun</a><br /><a href="harga.html" className="text-aqua-100 underline">Harga</a><span className="text-aqua-100/60"> · </span><a href="syarat.html" className="text-aqua-100 underline">Syarat &amp; Ketentuan</a><span className="text-aqua-100/60"> · </span><a href="refund.html" className="text-aqua-100 underline">Pembatalan &amp; Refund</a></p>
     </div>
   </div>;
@@ -9367,7 +9375,8 @@ const billingAvailable = (api) => AUTH_MODE === 'firebase' && !!(api && api.db) 
 const paymentsOpen = () => { const p = BILLING_CFG.payments; if (p === undefined || p === true) return true; if (p === false) return false;
   // 'admin': Midtrans diatur dari aplikasi; admin selalu bisa menguji, pengguna lain hanya saat mode Production & dibuka admin
   const st = Billing.get(); const c = st.config || {}; const M = gatewayOf(c) === 'duitku' ? c.duitku : c.midtrans;
-  return !!(M && M.configured) && (!!st.admin || (M.mode === 'production' && c.paymentsPublic === true)); };
+  const tester = gatewayOf(c) === 'duitku' && M && M.mode === 'sandbox' && (c.sandboxTesters || []).includes(String(st.email || '').toLowerCase());
+  return !!(M && M.configured) && (!!st.admin || tester || (M.mode === 'production' && c.paymentsPublic === true)); };
 // Gateway pembayaran web yang aktif: Duitku (bila sudah dihubungkan admin) atau Midtrans
 function gatewayOf(c) { return c && c.gateway === 'duitku' && c.duitku && c.duitku.configured ? 'duitku' : 'midtrans'; }
 // Kode metode Duitku: VA bank & QRIS
@@ -9511,7 +9520,7 @@ const PlayBilling = {
 function useBillingSync(api, user) {
   useEffect(() => {
     const key = 'washly-billing:' + user.uid;
-    if (!billingAvailable(api)) { Billing.set({ managed: false, uid: user.uid, admin: !!user.admin }); return; }
+    if (!billingAvailable(api)) { Billing.set({ managed: false, uid: user.uid, email: user.email, admin: !!user.admin }); return; }
     try { const c = JSON.parse(localStorage.getItem(key) || 'null'); if (c) Billing.set({ ...c, uid: user.uid, admin: !!user.admin }); } catch (e) {}
     const save = () => { try { const s = Billing.get(); localStorage.setItem(key, JSON.stringify({ managed: s.managed, config: s.config, ent: s.ent, usage: s.usage })); } catch (e) {} };
     const db = api.db; const uns = [];
@@ -9525,7 +9534,7 @@ function useBillingSync(api, user) {
     let usageDoc = null, ownCount = 0; const setUsage = () => { Billing.set({ usage: Math.max(usageDoc ?? 0, ownCount) }); save(); };
     uns.push(db.collection('usage').doc(user.uid).onSnapshot(d => { usageDoc = d.exists ? d.data().cloudProjects || 0 : null; setUsage(); }, () => {}));
     uns.push(db.collection('projects').where('ownerUid', '==', user.uid).onSnapshot(q => { ownCount = q.size != null ? q.size : (q.docs || []).length; setUsage(); }, () => {}));
-    Billing.set({ uid: user.uid, admin: !!user.admin });
+    Billing.set({ uid: user.uid, email: user.email, admin: !!user.admin });
     // Android: pembelian yang selesai belakangan (mis. pembayaran tertunda) diverifikasi ke server
     const pl = PlayBilling.plugin(); let h = null;
     if (pl && pl.addListener) Promise.resolve(pl.addListener('purchasesUpdated', (r) => { PlayBilling.verifyAll(r.purchases).catch(() => {}); })).then(x => { h = x; });
@@ -9747,7 +9756,7 @@ function AdminBillingDialog({ onClose }) {
       setCfg(c => ({ ...c, gateway: 'duitku', duitku: { configured: true, mode: r.mode, methods: r.methods } })); setDf(f => ({ ...f, apiKey: '' })); await loadDk(); }
     catch (e) { setErr(e.message); } setBusy(''); };
   const setDkOn = (code, on) => setCfg(c => ({ ...c, duitku: { ...c.duitku, methods: (c.duitku.methods || []).map(m => m.code === code ? { ...m, on } : m) } }));
-  const saveDkMethods = async () => { setErr(''); setBusy('dkm'); try { const r = await callFn('adminBillingConfig', { config: cfg, reason: 'Pilihan metode Duitku' }); setCfg(r.config); setDkMsg('Pilihan metode pembayaran disimpan ✓'); } catch (e) { setErr(e.message); } setBusy(''); };
+  const saveDkMethods = async () => { setErr(''); setBusy('dkm'); try { const { _tRaw, ...c0 } = cfg; const r = await callFn('adminBillingConfig', { config: c0, reason: 'Pengaturan Duitku (metode / akun uji)' }); setCfg(r.config); setDkMsg('Pengaturan Duitku disimpan ✓'); } catch (e) { setErr(e.message); } setBusy(''); };
   const testDk = async () => { setErr(''); setBusy('tdk'); try { const ms = ((cfg.duitku && cfg.duitku.methods) || []).filter(m => m.on !== false); const m = ms.find(x => DK_VA[x.code]) || ms[0];
       if (!m) throw new Error('Belum ada metode pembayaran yang dicentang.');
       const r = await callFn('billingDuitkuCharge', { planCode: 'PRO_MONTHLY', method: m.code }); setTestVa({ ...r, provider: 'duitku', planCode: 'PRO_MONTHLY', createdAt: Date.now() }); } catch (e) { setErr(e.message); } setBusy(''); };
@@ -9823,6 +9832,10 @@ function AdminBillingDialog({ onClose }) {
             <div className="flex flex-wrap gap-2"><Btn id="dkm-save" variant="primary" icon="Save" disabled={busy === 'dkm'} onClick={saveDkMethods}>Simpan pilihan</Btn>
               <Btn id="dk-test" variant="outline" icon="FlaskConical" disabled={busy === 'tdk'} onClick={testDk}>{busy === 'tdk' ? 'Membuat tagihan…' : 'Cek VA langsung'}</Btn></div>
             <p className="text-[11.5px] text-slate-500"><b>Cek VA langsung</b> membuat satu tagihan PRO Bulanan untuk akun admin dengan metode pertama yang dicentang. Tidak perlu dibayar; tagihan kedaluwarsa sendiri.</p></div>}
+          {cfg.duitku && cfg.duitku.configured && <div className="rounded-lg border border-line bg-white p-3 space-y-2"><b>Akun uji pelanggan (Sandbox)</b>
+            <p className="text-[12px] text-slate-500">E-mail akun WASHLY yang boleh mencoba pembayaran saat Duitku dalam mode <b>Sandbox</b> (uang tiruan), misalnya akun uji untuk tim verifikasi Duitku. Pisahkan dengan koma. Tidak berpengaruh di mode Production.</p>
+            <input id="dk-testers" className="tp-field" autoComplete="off" value={cfg._tRaw != null ? cfg._tRaw : (cfg.sandboxTesters || []).join(', ')} onChange={e => { const v = e.target.value; setCfg(c => ({ ...c, _tRaw: v, sandboxTesters: v.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean) })); }} placeholder="uji.duitku@contoh.com" />
+            <Btn id="dk-testers-save" variant="primary" icon="Save" disabled={busy === 'dkm'} onClick={saveDkMethods}>Simpan akun uji</Btn></div>}
           <details id="mt-wrap" className="rounded-lg border border-line bg-white p-3" open={!(cfg.duitku && cfg.duitku.configured)}><summary className="cursor-pointer font-semibold">Midtrans {cfg.duitku && cfg.duitku.configured ? '(tidak dipakai — Duitku aktif)' : ''}</summary><div className="space-y-3 mt-3">
           <div id="mt-status" className={'rounded-lg border p-3 ' + (mt && mt.configured ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200')}>
             {!mt ? 'Memuat…' : mt.configured ? <><b>Midtrans terhubung · {mt.mode === 'production' ? 'Production (uang sungguhan)' : 'Sandbox (uji coba)'}</b><div className="text-[12px] text-slate-600">Server Key {mt.serverKeyHint} · Signature Key {mt.signatureKeyHint || 'belum diisi'} · diperbarui {mt.updatedAt ? new Date(mt.updatedAt).toLocaleString(LOCALE) : '–'}</div></>

@@ -299,7 +299,8 @@ function makeService(deps) {
   async function duitkuCharge(auth, data = {}) {
     const uid = needAuth(auth); const config = await getConfig(); const D = await dk();
     if (!D || !config.duitku || !config.duitku.configured) throw new BillingError('failed-precondition', 'Pembayaran online belum disiapkan.');
-    if (!D.isProduction && !isAdmin(auth)) throw new BillingError('failed-precondition', 'Pembayaran online masih dalam uji coba; belum dibuka untuk umum.');
+    const tester = !!(auth.token && auth.token.email_verified && (config.sandboxTesters || []).includes(normEmail(auth.token.email)));
+    if (!D.isProduction && !isAdmin(auth) && !tester) throw new BillingError('failed-precondition', 'Pembayaran online masih dalam uji coba; belum dibuka untuk umum.');
     if (D.isProduction && !config.paymentsPublic && !isAdmin(auth)) throw new BillingError('failed-precondition', 'Pembayaran online belum dibuka.');
     const method = String(data.method || '').toUpperCase(); const m = (config.duitku.methods || []).find(x => x.code === method && x.on !== false);
     if (!m) throw new BillingError('invalid-argument', 'Metode pembayaran tidak tersedia.');

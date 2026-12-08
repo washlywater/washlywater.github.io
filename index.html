@@ -35028,6 +35028,10 @@ async function makeFirebaseAuth() {
     }
   };
 }
+const SITE_CONTACT = (() => {
+  const c = (window.TIRTAPLAN_AUTH || {}).contact || {};
+  return c.phone || c.address ? c : null;
+})();
 let AUTH_API = null;
 const getAuthApi = async () => AUTH_API || (AUTH_API = AUTH_MODE === 'firebase' ? await makeFirebaseAuth() : makeLocalAuth());
 function AuthShell({
@@ -35064,7 +35068,22 @@ function AuthShell({
     className: "bg-white rounded-xl shadow-xl"
   }, children), React.createElement("p", {
     className: "text-[11.5px] text-aqua-100/80 mt-3 text-center"
-  }, AUTH_MODE === 'firebase' ? 'Akun baru langsung aktif dengan paket WASHLY FREE.' : 'Mode lokal: akun tersimpan di perangkat ini saja. Akun pertama menjadi admin perangkat.'), React.createElement("p", {
+  }, AUTH_MODE === 'firebase' ? 'Akun baru langsung aktif dengan paket WASHLY FREE.' : 'Mode lokal: akun tersimpan di perangkat ini saja. Akun pertama menjadi admin perangkat.'), SITE_CONTACT && React.createElement("div", {
+    id: "site-contact",
+    className: "mt-3 rounded-lg bg-white/10 px-3 py-2.5 text-[12px] text-aqua-100 text-center leading-relaxed"
+  }, React.createElement("div", {
+    className: "font-semibold text-white"
+  }, "Kontak & dukungan WASHLY"), SITE_CONTACT.phone && React.createElement("div", null, "Telepon/WhatsApp: ", React.createElement("a", {
+    className: "underline text-white",
+    href: 'tel:' + SITE_CONTACT.phone.replace(/[^+0-9]/g, ''),
+    "data-noi18n": true
+  }, SITE_CONTACT.phone)), SITE_CONTACT.email && React.createElement("div", null, "E-mail: ", React.createElement("a", {
+    className: "underline text-white",
+    href: 'mailto:' + SITE_CONTACT.email,
+    "data-noi18n": true
+  }, SITE_CONTACT.email)), SITE_CONTACT.address && React.createElement("div", null, "Alamat: ", React.createElement("span", {
+    "data-noi18n": true
+  }, SITE_CONTACT.address))), React.createElement("p", {
     className: "text-[11.5px] mt-2 text-center"
   }, React.createElement("a", {
     id: "link-privacy",
@@ -38211,7 +38230,8 @@ const paymentsOpen = () => {
   const st = Billing.get();
   const c = st.config || {};
   const M = gatewayOf(c) === 'duitku' ? c.duitku : c.midtrans;
-  return !!(M && M.configured) && (!!st.admin || M.mode === 'production' && c.paymentsPublic === true);
+  const tester = gatewayOf(c) === 'duitku' && M && M.mode === 'sandbox' && (c.sandboxTesters || []).includes(String(st.email || '').toLowerCase());
+  return !!(M && M.configured) && (!!st.admin || tester || M.mode === 'production' && c.paymentsPublic === true);
 };
 function gatewayOf(c) {
   return c && c.gateway === 'duitku' && c.duitku && c.duitku.configured ? 'duitku' : 'midtrans';
@@ -38799,6 +38819,7 @@ function useBillingSync(api, user) {
       Billing.set({
         managed: false,
         uid: user.uid,
+        email: user.email,
         admin: !!user.admin
       });
       return;
@@ -38882,6 +38903,7 @@ function useBillingSync(api, user) {
     }, () => {}));
     Billing.set({
       uid: user.uid,
+      email: user.email,
       admin: !!user.admin
     });
     const pl = PlayBilling.plugin();
@@ -39807,12 +39829,16 @@ function AdminBillingDialog({
     setErr('');
     setBusy('dkm');
     try {
+      const {
+        _tRaw,
+        ...c0
+      } = cfg;
       const r = await callFn('adminBillingConfig', {
-        config: cfg,
-        reason: 'Pilihan metode Duitku'
+        config: c0,
+        reason: 'Pengaturan Duitku (metode / akun uji)'
       });
       setCfg(r.config);
-      setDkMsg('Pilihan metode pembayaran disimpan ✓');
+      setDkMsg('Pengaturan Duitku disimpan ✓');
     } catch (e) {
       setErr(e.message);
     }
@@ -40200,7 +40226,31 @@ function AdminBillingDialog({
     onClick: testDk
   }, busy === 'tdk' ? 'Membuat tagihan…' : 'Cek VA langsung')), React.createElement("p", {
     className: "text-[11.5px] text-slate-500"
-  }, React.createElement("b", null, "Cek VA langsung"), " membuat satu tagihan PRO Bulanan untuk akun admin dengan metode pertama yang dicentang. Tidak perlu dibayar; tagihan kedaluwarsa sendiri.")), React.createElement("details", {
+  }, React.createElement("b", null, "Cek VA langsung"), " membuat satu tagihan PRO Bulanan untuk akun admin dengan metode pertama yang dicentang. Tidak perlu dibayar; tagihan kedaluwarsa sendiri.")), cfg.duitku && cfg.duitku.configured && React.createElement("div", {
+    className: "rounded-lg border border-line bg-white p-3 space-y-2"
+  }, React.createElement("b", null, "Akun uji pelanggan (Sandbox)"), React.createElement("p", {
+    className: "text-[12px] text-slate-500"
+  }, "E-mail akun WASHLY yang boleh mencoba pembayaran saat Duitku dalam mode ", React.createElement("b", null, "Sandbox"), " (uang tiruan), misalnya akun uji untuk tim verifikasi Duitku. Pisahkan dengan koma. Tidak berpengaruh di mode Production."), React.createElement("input", {
+    id: "dk-testers",
+    className: "tp-field",
+    autoComplete: "off",
+    value: cfg._tRaw != null ? cfg._tRaw : (cfg.sandboxTesters || []).join(', '),
+    onChange: e => {
+      const v = e.target.value;
+      setCfg(c => ({
+        ...c,
+        _tRaw: v,
+        sandboxTesters: v.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean)
+      }));
+    },
+    placeholder: "uji.duitku@contoh.com"
+  }), React.createElement(Btn, {
+    id: "dk-testers-save",
+    variant: "primary",
+    icon: "Save",
+    disabled: busy === 'dkm',
+    onClick: saveDkMethods
+  }, "Simpan akun uji")), React.createElement("details", {
     id: "mt-wrap",
     className: "rounded-lg border border-line bg-white p-3",
     open: !(cfg.duitku && cfg.duitku.configured)

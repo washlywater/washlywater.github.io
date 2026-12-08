@@ -108,6 +108,8 @@ function validateConfig(input) {
   out.duitku = out.duitku && typeof out.duitku === 'object' ? { configured: !!out.duitku.configured, mode: out.duitku.mode === 'production' ? 'production' : 'sandbox', updatedAt: out.duitku.updatedAt || null,
     methods: (Array.isArray(out.duitku.methods) ? out.duitku.methods : []).filter(m => m && /^[A-Z0-9]{1,4}$/.test(String(m.code))).slice(0, 40).map(m => ({ code: String(m.code), name: String(m.name || m.code).slice(0, 60), fee: Number(m.fee) || 0, on: m.on !== false })) } : null;
   out.gateway = out.gateway === 'duitku' ? 'duitku' : 'midtrans';
+  // Akun uji pelanggan (mis. untuk tim verifikasi Duitku): boleh membayar di mode Sandbox seperti admin
+  out.sandboxTesters = [...new Set((Array.isArray(out.sandboxTesters) ? out.sandboxTesters : []).map(e => String(e || '').trim().toLowerCase()).filter(e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)))].slice(0, 10);
   out.midtrans = out.midtrans && typeof out.midtrans === 'object' ? { configured: !!out.midtrans.configured, mode: out.midtrans.mode === 'production' ? 'production' : 'sandbox', updatedAt: out.midtrans.updatedAt || null } : null;
   out.version = DEFAULT_CONFIG.version;
   return { ok: errors.length === 0, errors, config: out };

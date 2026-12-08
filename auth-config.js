@@ -17,6 +17,8 @@ window.TIRTAPLAN_AUTH = {
   //  payments : false = pembayaran online belum dibuka · "admin" = uji coba Sandbox khusus admin · true = dibuka untuk semua.
   // Tidak ada rahasia di sini: kunci server Midtrans & akses Google Play hanya ada di server (Secret Manager).
   billing: { enabled: true, enforce: true, functions: true, payments: "admin", region: "asia-southeast2" },
+  // Kontak dukungan yang tampil di halaman depan (wajib untuk verifikasi payment gateway).
+  contact: { phone: "", email: "washlywater@gmail.com", address: "" },
   // Notifikasi di luar aplikasi (opsional). Kosongkan bila belum dipakai.
   notify: {
     // Push HP/laptop walau aplikasi tertutup lewat aplikasi gratis "ntfy" (ntfy.sh).

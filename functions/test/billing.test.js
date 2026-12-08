@@ -509,3 +509,17 @@ test('Duitku: admin menyimpan kunci (diuji ke Duitku), pengguna membuat VA, call
   const ent = (await db.collection('entitlements').doc('u').get()).data(); assert.equal(ent.tier, 'PRO');
   const sub = (await db.collection('subscriptions').doc('web_u').get()).data(); assert.equal(sub.provider, 'duitku');
 });
+
+test('Duitku Sandbox: hanya admin & akun uji (sandboxTesters) yang boleh membuat tagihan', async () => {
+  const { duitkuClient } = require('../src/providers'); const db = makeDb();
+  const fetchImpl = async (url, o) => { const b = JSON.parse(o.body); const J = (x) => ({ ok: true, status: 200, text: async () => JSON.stringify(x) });
+    if (/getpaymentmethod/.test(url)) return J({ responseCode: '00', paymentFee: [{ paymentMethod: 'I1', paymentName: 'BNI VA', totalFee: '4000' }] });
+    if (/inquiry/.test(url)) return J({ statusCode: '00', reference: 'R', vaNumber: '123' }); throw new Error(url); };
+  const sv = makeService({ db, now: () => Date.now(), adminEmails: ['boss@x.org'], midtrans: { serverKey: 'NOT_CONFIGURED', isProduction: false, getStatus: async () => null }, duitkuFactory: (o) => duitkuClient({ ...o, fetchImpl }) });
+  for (const [id, e] of [['boss', 'boss@x.org'], ['t', 'uji@x.org'], ['u', 'u@x.org']]) await db.collection('users').doc(id).set({ email: e, name: id, status: 'approved' });
+  const au = (id, e) => ({ uid: id, token: { email: e, email_verified: true } });
+  await sv.adminSetDuitku(au('boss', 'boss@x.org'), { merchantCode: 'DS123', apiKey: 'SANDBOXKEY-1234567890', mode: 'sandbox' });
+  await db.collection('billing_config').doc('main').set({ sandboxTesters: ['uji@x.org'] }, { merge: true });
+  assert.equal((await sv.duitkuCharge(au('t', 'uji@x.org'), { planCode: 'PRO_MONTHLY', method: 'I1' })).va.number, '123');
+  await assert.rejects(sv.duitkuCharge(au('u', 'u@x.org'), { planCode: 'PRO_MONTHLY', method: 'I1' }), /uji coba/);
+});
