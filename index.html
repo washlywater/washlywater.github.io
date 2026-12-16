@@ -13918,7 +13918,7 @@ function LeafletMap(props) {
         offset: [0, -12]
       });
     });
-  }, [project.nodes, project.pipes, project.structures, hyd, selection, activeNode, tool, colorMode, showLabels, props.pending, props.photos, props.site, props.showPhotos]);
+  }, [project.nodes, project.pipes, project.structures, hyd, selection, activeNode, tool, colorMode, showLabels, props.pending, props.photos, props.site?.lat, props.site?.lng, props.showPhotos]);
   return React.createElement("div", {
     ref: divRef,
     className: "absolute inset-0"

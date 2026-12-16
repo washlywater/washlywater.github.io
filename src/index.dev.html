@@ -4050,7 +4050,7 @@ function LeafletMap(props) {
       if (showLabels) m.bindTooltip(`${n.label}${r.pressure !== null && !isSrc(n) ? ' · ' + fmt(r.pressure, 1) + ' mka' : n.type === 'borehole' && hyd.pumps[n.id] ? ` · ${fmt(hyd.pumps[n.id].Q, 1)} L/dt · ${fmt(hyd.pumps[n.id].Hd, 0)} m` : ''}`, { permanent: true, direction: 'right', offset: [12, 0], className: 'tp-label' });
       else m.bindTooltip(`${n.label} · ${NODE_TYPES[n.type].label}`, { direction: 'top', offset: [0, -12] });
     });
-  }, [project.nodes, project.pipes, project.structures, hyd, selection, activeNode, tool, colorMode, showLabels, props.pending, props.photos, props.site, props.showPhotos]);
+  }, [project.nodes, project.pipes, project.structures, hyd, selection, activeNode, tool, colorMode, showLabels, props.pending, props.photos, props.site?.lat, props.site?.lng, props.showPhotos]);
 
   return <div ref={divRef} className="absolute inset-0" />;
 }
