@@ -478,6 +478,19 @@ function simplifyIdx(pts, tol, maxSeg, force = new Set()) {
   for (let n = 0; n < ks.length - 1; n++) { let acc = 0; for (let k = ks[n] + 1; k < ks[n + 1]; k++) { acc += Math.hypot(xy[k].x - xy[k - 1].x, xy[k].y - xy[k - 1].y); if (acc >= maxSeg) { keep.add(k); acc = 0; } } }
   return [...keep].sort((a, b) => a - b);
 }
+// Jalur pipa mengikuti jejak GPS yang lewat dekat kedua ujungnya (≤ tol m): titik belok = titik jejak di antaranya (disederhanakan)
+function trackRoute(a, b, tracks, tol = 25) {
+  const P = makeProjector(a.lat, a.lng); const A = P.toXY(a.lat, a.lng), B = P.toXY(b.lat, b.lng); let best = null;
+  (tracks || []).forEach(t => { const pts = (t.points || []).filter(q => q && isFinite(+q[0]) && isFinite(+q[1])); if (pts.length < 3) return;
+    const xy = pts.map(q => P.toXY(+q[0], +q[1])); let ia = -1, ib = -1, da = Infinity, db = Infinity;
+    xy.forEach((q, i) => { const d1 = Math.hypot(q.x - A.x, q.y - A.y), d2 = Math.hypot(q.x - B.x, q.y - B.y); if (d1 < da) { da = d1; ia = i; } if (d2 < db) { db = d2; ib = i; } });
+    if (da > tol || db > tol || Math.abs(ia - ib) < 2) return; if (!best || da + db < best.d) best = { d: da + db, pts, ia, ib, track: t }; });
+  if (!best) return null;
+  const { pts, ia, ib } = best; const seg = (ia < ib ? pts.slice(ia, ib + 1) : pts.slice(ib, ia + 1).reverse()).map(q => ({ lat: +q[0], lng: +q[1] }));
+  const full = [{ lat: a.lat, lng: a.lng }, ...seg.slice(1, -1), { lat: b.lat, lng: b.lng }];
+  const keep = simplifyIdx(full, 0.5, 1e9); const path = keep.slice(1, -1).map(i => [+full[i].lat.toFixed(7), +full[i].lng.toFixed(7)]).slice(0, 300);
+  return path.length ? { path, name: best.track.name || 'jejak GPS' } : null;
+}
 function guessKind(str) {
   const raw = String(str || '').trim(); if (NODE_TYPES[raw]) return raw; if (raw.startsWith('st:') && STRUCT_TYPES[raw.slice(3)]) return raw;
   const s = ' ' + raw.toLowerCase() + ' ';
@@ -4411,7 +4424,7 @@ function MapWorkspace({ project, setProject, hyd, selection, setSelection, field
   const inspectorJsx = <>
     {!selNode && !selPipe && !selStruct && <div className="text-[13px] text-slate-500 flex gap-2"><Icon name="Info" size={16} className="shrink-0 mt-0.5 text-aqua-600" />{mobile ? 'Ketuk node, pipa, atau bangunan di peta (alat Pilih) untuk mengedit parameternya.' : 'Pilih node, pipa, atau bangunan di peta (atau di daftar bawah) untuk mengedit parameternya.'}</div>}
     {selNode && <NodeInspector field={field} node={selNode} res={hyd.nodes[selNode.id]} project={project} setProject={setProject} hyd={hyd} upd={patch => updNode(selNode.id, patch)} onDelete={() => deleteNode(selNode.id)} setSelection={setSelection} />}
-    {selPipe && <PipeInspector pipe={selPipe} res={hyd.pipes[selPipe.id]} nmap={nmap} bendAngle={project.settings.bendAngle} upd={patch => updPipe(selPipe.id, patch)} onDelete={() => deletePipe(selPipe.id)} onSplit={() => splitPipe(selPipe.id)} />}
+    {selPipe && <PipeInspector pipe={selPipe} res={hyd.pipes[selPipe.id]} nmap={nmap} bendAngle={project.settings.bendAngle} tracks={project.tracks} upd={patch => updPipe(selPipe.id, patch)} onDelete={() => deletePipe(selPipe.id)} onSplit={() => splitPipe(selPipe.id)} />}
     {selStruct && <StructMapInspector field={field} key={selStruct.id} st={selStruct} project={project} setProject={setProject} onDelete={() => deleteStruct(selStruct.id)} openDed={() => field.openDed(selStruct.id)} />}
   </>;
   const pickRow = (sel) => { setSelection(sel); if (mobile) setSheet('edit'); };
@@ -4591,8 +4604,8 @@ function NodeInspector({ node, res, project, setProject, hyd, upd, onDelete, set
       {pipes.map(p => <button key={p.id} type="button" onClick={() => setSelection({ kind: 'pipe', id: p.id })} className="pill s-idle hover:ring-1 hover:ring-aqua-400">{p.label} · Ø{p.diameter}</button>)}</div></div>}
   </div>;
 }
-function PipeRoute({ pipe, nmap, upd, bendAngle }) {
-  const a = nmap[pipe.from], b = nmap[pipe.to]; if (!a || !b) return null;
+function PipeRoute({ pipe, nmap, upd, bendAngle, tracks }) {
+  const a = nmap[pipe.from], b = nmap[pipe.to]; if (!a || !b) return null; const tr = trackRoute(a, b, tracks);
   const nv = (pipe.path || []).length; const flex = MATERIALS[pipe.material]?.flex; const bends = pipeBends(pipe, a, b, bendAngle);
   const need = bends.filter(x => x.fitting); const minR = bends.reduce((m, x) => Math.min(m, x.R), Infinity); const straight = haversine(a, b);
   return <div className="rounded-md border border-line p-2.5 space-y-2 text-[12px]">
@@ -4603,11 +4616,12 @@ function PipeRoute({ pipe, nmap, upd, bendAngle }) {
       ? (need.length ? <div className="rounded bg-amber-50 border border-amber-200 text-amber-900 px-2 py-1">{need.length} lengkung terlalu tajam (R terkecil ≈ {fmt(minR, 1)} m; batas {flex}×OD = {fmt(flex * pipe.diameter / 1000, 2)} m) → dihitung fitting bend.</div>
         : <div className="rounded bg-emerald-50 border border-emerald-200 text-emerald-900 px-2 py-1">Radius lengkung terkecil ≈ {fmt(minR, 1)} m ≥ {flex}×OD = {fmt(flex * pipe.diameter / 1000, 2)} m. Pipa {pipe.material} cukup dilengkungkan, tanpa fitting.</div>)
       : <div className="rounded bg-sky-50 border border-sky-200 text-sky-900 px-2 py-1">Pipa {pipe.material} kaku: {need.length} belokan ≥ {bendAngle}° dihitung fitting bend + thrust block. Pakai HDPE/PE agar jalur bisa melengkung.</div>)}
+    {tr && JSON.stringify(tr.path) !== JSON.stringify(pipe.path || []) && <Btn id="pipe-follow-track" icon="Route" variant="primary" className="w-full justify-center" onClick={() => upd({ path: tr.path, curve: true })}>Ikuti jejak GPS ({tr.path.length} titik)</Btn>}
     <p className="text-slate-500 leading-snug">Seret titik ⊕ di tengah garis pipa pada peta untuk menambah lengkungan; seret titik belok untuk memindah, klik untuk menghapus.</p>
     {nv > 0 && <Btn icon="MoveRight" variant="outline" onClick={() => upd({ path: [] })}>Luruskan pipa</Btn>}
   </div>;
 }
-function PipeInspector({ pipe, res, nmap, upd, onDelete, onSplit, bendAngle = 15 }) {
+function PipeInspector({ pipe, res, nmap, upd, onDelete, onSplit, bendAngle = 15, tracks }) {
   return <div className="space-y-3">
     <div className="flex items-center justify-between">
       <div><div className="text-[11px] font-semibold uppercase tracking-wide text-aqua-700">Segmen pipa</div><div className="text-lg font-semibold">{pipe.label} <span className="text-sm font-normal text-slate-500">{nmap[pipe.from]?.label} → {nmap[pipe.to]?.label}</span></div></div>
@@ -4628,7 +4642,7 @@ function PipeInspector({ pipe, res, nmap, upd, onDelete, onSplit, bendAngle = 15
       <span className="text-slate-500">Gradien hidrolis</span><span className="text-right font-mono num">{fmt(res.hfkm, 2)} m/km</span>
     </div>
     <AssetStatusFields item={pipe} upd={upd} kind="pipe" />
-    <PipeRoute pipe={pipe} nmap={nmap} upd={upd} bendAngle={bendAngle} />
+    <PipeRoute pipe={pipe} nmap={nmap} upd={upd} bendAngle={bendAngle} tracks={tracks} />
     <StampInfo item={pipe} />
     <Btn icon="Scissors" variant="outline" onClick={onSplit}>Sisipkan node di tengah pipa</Btn>
   </div>;
