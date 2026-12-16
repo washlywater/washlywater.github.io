@@ -1186,7 +1186,7 @@ function addPoints(p, rows, opts = {}) {
     label: nextLabel(pipes, 'P'),
     from: a,
     to: b,
-    material: opts.material || 'PVC',
+    material: opts.material || 'HDPE',
     diameter: opts.diameter || 90,
     ...(path && path.length ? {
       path: path.map(q => [+(+q[0]).toFixed(7), +(+q[1]).toFixed(7)])
@@ -41119,7 +41119,7 @@ function App({
   const patchProject = useCallback(upd => setProjectRaw(prev => typeof upd === 'function' ? upd(prev) : upd), []);
   const [prefs, setPrefs] = useState({
     type: 'junction',
-    material: 'PVC',
+    material: 'HDPE',
     diameter: 90,
     connectGps: true
   });

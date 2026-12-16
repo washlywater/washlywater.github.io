@@ -500,7 +500,7 @@ function addPoints(p, rows, opts = {}) {
   let nodes = [...p.nodes], pipes = [...p.pipes]; const structures = [...(p.structures || [])]; const ids = [];
   const bendAng = p.settings?.bendAngle || 15;
   let prev = opts.connectFrom && nodes.some(n => n.id === opts.connectFrom) ? opts.connectFrom : null;
-  const mkPipe = (a, b, path) => ({ id: uid('p'), label: nextLabel(pipes, 'P'), from: a, to: b, material: opts.material || 'PVC', diameter: opts.diameter || 90, ...(path && path.length ? { path: path.map(q => [+(+q[0]).toFixed(7), +(+q[1]).toFixed(7)]) } : {}) });
+  const mkPipe = (a, b, path) => ({ id: uid('p'), label: nextLabel(pipes, 'P'), from: a, to: b, material: opts.material || 'HDPE', diameter: opts.diameter || 90, ...(path && path.length ? { path: path.map(q => [+(+q[0]).toFixed(7), +(+q[1]).toFixed(7)]) } : {}) });
   const bendFix = (id) => { const n = nodes.find(x => x.id === id); if (!n || !n.auto || n.type !== 'junction') return; const conn = pipes.filter(x => x.from === id || x.to === id); if (conn.length !== 2) return;
     const nm = Object.fromEntries(nodes.map(x => [x.id, x])); const o = conn.map(x => pipeNear(x, id, nm)); if (o.some(x => !x)) return;
     const { defl, R } = bendAt(n, o[0], o[1]);
@@ -9992,7 +9992,7 @@ function App({ user, api }) {
   const [toast, setToast] = useState('');
   const fileRef = useRef(null);
   const patchProject = useCallback((upd) => setProjectRaw(prev => typeof upd === 'function' ? upd(prev) : upd), []);
-  const [prefs, setPrefs] = useState({ type: 'junction', material: 'PVC', diameter: 90, connectGps: true });
+  const [prefs, setPrefs] = useState({ type: 'junction', material: 'HDPE', diameter: 90, connectGps: true });
   const prefsRef = useRef(prefs); prefsRef.current = prefs;
   const [activeNode, setActiveNodeS] = useState(null); const activeRef = useRef(null);
   // Titik lengkung pipa yang sedang digambar/direkam (belum ada node ujungnya)
