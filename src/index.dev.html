@@ -9406,7 +9406,7 @@ const VA_STEPS = {
   qris: ['Buka aplikasi m-banking atau e-wallet yang mendukung QRIS (GoPay, OVO, DANA, ShopeePay, m-banking).', 'Pilih Bayar / Scan QR, lalu pindai kode QR di atas (atau simpan gambar lalu unggah).', 'Periksa nominal, lalu konfirmasi.'],
 };
 // Nomor Virtual Account dari Midtrans; PRO aktif otomatis lewat webhook setelah dibayar
-function VaDialog({ order, cfg, onClose }) {
+function VaDialog({ order, cfg, onClose, onChange }) {
   const b = useBilling(); const plan = cfg.plans[order.planCode] || {}; const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
   const paid = Billing.isPro() && b.ent && ['midtrans', 'duitku'].includes(b.ent.provider) && (b.ent.updatedAt || 0) >= (order.createdAt || 0) - 1000;
   const isDk = order.provider === 'duitku'; const qrRef = useRef(null);
@@ -9430,7 +9430,8 @@ function VaDialog({ order, cfg, onClose }) {
         <ol className="list-decimal pl-5 space-y-1 text-slate-700">{(order.qrString && !order.va ? VA_STEPS.qris : isDk ? (order.bank && order.bank !== 'mandiri' && VA_STEPS[order.bank]) || VA_STEPS.any : (VA_STEPS[order.bank] || VA_STEPS.bca)).map((t, i) => <li key={i}>{t}</li>)}</ol>
         <p className="text-slate-600">{order.qrString && !order.va ? '' : 'Bisa juga dibayar dari bank lain lewat menu transfer antarbank (biaya sesuai bank Anda). '}PRO aktif <b>otomatis</b> beberapa saat setelah pembayaran terkonfirmasi; halaman ini ikut berubah.</p>
         {msg && <div className="rounded-md bg-aqua-50 border border-aqua-200 px-3 py-2">{msg}</div>}
-        <Btn id="va-check" variant="outline" icon="RefreshCw" className="w-full justify-center" disabled={busy} onClick={check}>{busy ? 'Memeriksa…' : 'Saya sudah bayar — cek status'}</Btn></>}
+        <Btn id="va-check" variant="outline" icon="RefreshCw" className="w-full justify-center" disabled={busy} onClick={check}>{busy ? 'Memeriksa…' : 'Saya sudah bayar — cek status'}</Btn>
+        {onChange && <button id="va-change" type="button" className="w-full text-center text-[12.5px] text-aqua-700 underline" onClick={onChange}>Ganti bank / metode pembayaran</button>}</>}
       </div></div></div>;
 }
 // Pilihan metode pembayaran web
@@ -9444,6 +9445,7 @@ function PayMethodDialog({ plan, cfg, onPick, onClose, busy }) {
       <div className="p-5 overflow-y-auto space-y-3 text-[13px]">
         <div className="rounded-md bg-ground px-3 py-2">{plan.name} · <b className="num">{rp(plan.price)}</b></div>
         {paymentsOpen() && dk && dVa.length > 0 && <div><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Virtual Account (konfirmasi otomatis)</div>
+          <div className="text-[12px] text-slate-500 mb-1.5">Pilih bank yang Anda pakai. Nomor VA langsung tampil di sini.</div>
           <div className="grid grid-cols-3 gap-2">{dVa.map(m => <button key={m.code} id={'dk-' + m.code} type="button" disabled={!!busy} onClick={() => onPick('dk', m.code)} className="rounded-md border border-line hover:border-aqua-500 px-2 py-3 font-semibold disabled:opacity-50 text-[12.5px]">{busy === 'dk-' + m.code ? '…' : VA_BANK[DK_VA[m.code]] || m.name}</button>)}</div></div>}
         {paymentsOpen() && dk && dOther.length > 0 && <div><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">QRIS & e-wallet (konfirmasi otomatis)</div>
           <div className="grid grid-cols-2 gap-2">{dOther.map(m => <button key={m.code} id={'dk-' + m.code} type="button" disabled={!!busy} onClick={() => onPick('dk', m.code)} className="rounded-md border border-line hover:border-aqua-500 px-2 py-3 font-semibold disabled:opacity-50 text-[12.5px]">{busy === 'dk-' + m.code ? '…' : m.name}</button>)}</div></div>}
@@ -9627,7 +9629,7 @@ function PricingDialog({ user, onClose }) {
         <p className="text-slate-600">Alat rekayasa yang bisa dipakai semua orang. Mulai gratis, upgrade saat Anda membutuhkan keluaran profesional.</p>
         {manual && <ManualPayDialog order={manual} cfg={cfg} onClose={() => setManual(null)} />}
         {choose && <PayMethodDialog plan={choose} cfg={cfg} busy={busy} onPick={pick} onClose={() => setChoose(null)} />}
-        {vaOrder && <VaDialog order={vaOrder} cfg={cfg} onClose={() => setVaOrder(null)} />}
+        {vaOrder && <VaDialog order={vaOrder} cfg={cfg} onClose={() => setVaOrder(null)} onChange={cfg.plans[vaOrder.planCode] ? () => { const p = cfg.plans[vaOrder.planCode]; setVaOrder(null); setChoose(p); } : undefined} />}
         {!anyPayment(cfg) && <div id="pay-closed" className="rounded-md bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2">Pembayaran online belum dibuka. Hubungi admin WASHLY (washlywater@gmail.com) untuk akses PRO.</div>}
         {err && <div className="rounded-md bg-red-50 border border-red-200 text-red-800 px-3 py-2">{err}</div>}
         {msg && <div className="rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 px-3 py-2">{msg}</div>}
