@@ -1,0 +1,61 @@
+# Bangun AAB rilis WASHLY yang sudah ditandatangani upload key, untuk diunggah ke Google Play.
+# Jalan manual (Actions → Android AAB → Run workflow) atau otomatis saat versi di android/app/build.gradle berubah.
+# Butuh 3 secret repo (Settings → Secrets and variables → Actions):
+#   WASHLY_KEYSTORE_BASE64   isi berkas android-signing/washly-upload.jks dalam base64
+#   WASHLY_KEYSTORE_PASSWORD kata sandi keystore
+#   WASHLY_KEY_PASSWORD      kata sandi kunci (alias washly-upload)
+# Hasil: artefak "washly-aab-<versi>" berisi app-release.aab di halaman run.
+name: Android AAB
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['android/app/build.gradle', '.github/workflows/android-aab.yml']
+concurrency: { group: android-aab, cancel-in-progress: false }
+jobs:
+  aab:
+    runs-on: ubuntu-latest
+    env:
+      KS_B64: ${{ secrets.WASHLY_KEYSTORE_BASE64 }}
+      WASHLY_KEYSTORE_PASSWORD: ${{ secrets.WASHLY_KEYSTORE_PASSWORD }}
+      WASHLY_KEY_PASSWORD: ${{ secrets.WASHLY_KEY_PASSWORD }}
+      WASHLY_KEY_ALIAS: washly-upload
+      # Sidik jari sertifikat upload key WASHLY (lihat ANDROID.md); AAB ditolak bila tidak cocok
+      UPLOAD_CERT_SHA256: BE:B7:13:F7:2F:12:58:E8:08:36:63:05:E0:3E:38:8B:99:52:4E:38:94:20:D4:9F:B7:57:09:B2:D8:6D:82:4A
+    steps:
+      - name: Periksa secret
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$WASHLY_KEYSTORE_PASSWORD" ] || [ -z "$WASHLY_KEY_PASSWORD" ]; then
+            echo "::error::Secret WASHLY_KEYSTORE_BASE64 / WASHLY_KEYSTORE_PASSWORD / WASHLY_KEY_PASSWORD belum diisi (Settings → Secrets and variables → Actions)."; exit 1; fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Pasang upload key
+        run: |
+          printf '%s' "$KS_B64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/washly-upload.jks"
+          echo "WASHLY_KEYSTORE_FILE=$RUNNER_TEMP/washly-upload.jks" >> "$GITHUB_ENV"
+      - name: Build AAB
+        run: |
+          npm ci --no-audit --no-fund
+          npm run android:aab
+      - name: Periksa tanda tangan
+        id: ver
+        run: |
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
+          jarsigner -verify "$AAB" | tail -1
+          FP=$(keytool -printcert -jarfile "$AAB" | grep -m1 'SHA256:' | awk '{print $2}')
+          echo "Sertifikat: $FP"
+          [ "$FP" = "$UPLOAD_CERT_SHA256" ] || { echo "::error::AAB tidak ditandatangani upload key WASHLY (sidik jari berbeda)."; exit 1; }
+          V=$(grep -m1 'versionName "' android/app/build.gradle | sed -E 's/.*"(.*)".*/\1/'); C=$(grep -m1 -E '^\s*versionCode [0-9]+' android/app/build.gradle | awk '{print $2}')
+          echo "name=washly-aab-$V-vc$C" >> "$GITHUB_OUTPUT"
+          echo "### AAB WASHLY $V (versionCode $C) siap diunggah ke Google Play" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.ver.outputs.name }}
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 30
+      - name: Hapus kunci dari runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/washly-upload.jks"

@@ -110,6 +110,16 @@ $ANDROID_HOME/build-tools/36.0.0/apksigner verify --print-certs android/app/buil
 
 You can also build from Android Studio: run `npm run build:android`, then `npx cap open android`, then *Build → Generate Signed App Bundle / APK*.
 
+### Build the signed AAB on GitHub Actions
+
+The workflow `.github/workflows/android-aab.yml` builds and signs the AAB on GitHub, so the upload key never has to be copied to another computer or session.
+
+1. One time only: in GitHub → repository **Settings → Secrets and variables → Actions → New repository secret**, add:
+   * `WASHLY_KEYSTORE_BASE64`: the `.jks` file in base64 (`base64 -w0 android-signing/washly-upload.jks` on Linux, `base64 -i android-signing/washly-upload.jks` on macOS, or `[Convert]::ToBase64String([IO.File]::ReadAllBytes("washly-upload.jks"))` in PowerShell);
+   * `WASHLY_KEYSTORE_PASSWORD` and `WASHLY_KEY_PASSWORD`: the two passwords from `android/keystore.properties`.
+2. The workflow runs by itself whenever `android/app/build.gradle` changes on `main`, or by hand from **Actions → Android AAB → Run workflow**.
+3. It checks that the AAB is signed with the WASHLY upload certificate (SHA-256 above), then attaches it to the run as the artifact `washly-aab-<version>-vc<code>`. Download it from the run page and upload it in Play Console.
+
 ## 6. Updating the app later
 
 1. Change the app as usual in `src/index.dev.html`.
