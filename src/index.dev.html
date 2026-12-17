@@ -738,6 +738,49 @@ function mergeProject(base, incoming) {
   const photos = merge(base.photos || [], inc.photos || [], 'photos', null);
   return { project: { ...base, nodes, pipes, structures, tracks, team, treatments, photos }, stats };
 }
+// Versi terakhir yang sama dengan cloud (per proyek) — dasar penggabungan otomatis bila beberapa perangkat menyimpan bersamaan
+const BASES = new Map();
+// Gabung 3 arah: perubahan saya + perubahan perangkat lain sejak versi dasar. Tanpa dasar: gabung per id (tidak ada yang dihapus).
+function merge3(base, mine, theirs) {
+  const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+  const ts = (x) => Math.max(x?.ed?.at || 0, x?.by?.at || 0);
+  const mergeTrack = (a, b) => { const seen = new Map(); [...(a.points || []), ...(b.points || [])].forEach(q => { const k = q[4] != null ? 't' + q[4] : q[0] + ',' + q[1]; if (!seen.has(k)) seen.set(k, q); });
+    const pts = [...seen.values()]; if (pts.every(q => q[4] != null)) pts.sort((x, y) => x[4] - y[4]); return { ...(ts(a) >= ts(b) ? a : b), points: pts }; };
+  const list = (key, A, M, T) => {
+    const B = new Map((A || []).filter(x => x && x.id).map(x => [x.id, x])); const Mm = new Map((M || []).filter(x => x && x.id).map(x => [x.id, x]));
+    const Tm = new Map((T || []).filter(x => x && x.id).map(x => [x.id, x])); const out = [];
+    const ids = [...Tm.keys(), ...[...Mm.keys()].filter(id => !Tm.has(id))];
+    for (const id of ids) { const b = B.get(id), m = Mm.get(id), t = Tm.get(id); let r;
+      if (m && t) { if (b && same(m, b)) r = t; else if (b && same(t, b)) r = m; else r = key === 'tracks' ? mergeTrack(m, t) : (ts(m) > ts(t) ? m : (ts(t) > ts(m) ? t : m)); }
+      else if (t) r = b && same(t, b) ? null : t;   // saya menghapusnya (dan perangkat lain tidak mengubahnya)
+      else r = b && same(m, b) ? null : m;          // perangkat lain menghapusnya
+      if (r) out.push(r); }
+    return out;
+  };
+  const val = (b, m, t) => {
+    if (same(m, t)) return t; if (base && same(m, b)) return t; if (base && same(t, b)) return m;
+    if (Array.isArray(m) && Array.isArray(t) && [...m, ...t].every(x => x && typeof x === 'object' && x.id)) return null; // ditangani list()
+    if (m && t && typeof m === 'object' && typeof t === 'object' && !Array.isArray(m) && !Array.isArray(t)) {
+      const o = {}; new Set([...Object.keys(t), ...Object.keys(m)]).forEach(k => { const v = (base ? same(m[k], b?.[k]) : m[k] === undefined) ? t[k] : m[k]; if (v !== undefined) o[k] = v; }); return o; }
+    return m;
+  };
+  const out = {};
+  new Set([...Object.keys(theirs || {}), ...Object.keys(mine || {})]).forEach(k => {
+    const b = base ? base[k] : undefined, m = mine[k], t = theirs[k];
+    const isList = Array.isArray(m) || Array.isArray(t);
+    if (isList && [...(m || []), ...(t || [])].every(x => x && typeof x === 'object' && x.id)) out[k] = list(k, b, m, t);
+    else { const v = val(b, m, t); if (v !== undefined) out[k] = v; }
+  });
+  // Label ganda (dua petugas membuat "J12" bersamaan): beri label baru pada milik saya yang baru
+  const theirIds = (k) => new Set((theirs[k] || []).map(x => x.id));
+  const relabel = (k, prefix) => { if (!Array.isArray(out[k])) return; const tid = theirIds(k); const baseIds = new Set(((base && base[k]) || []).map(x => x.id));
+    const used = new Map(); out[k].forEach(x => { if (tid.has(x.id) && x.label) used.set(x.label, x.id); });
+    out[k] = out[k].map(x => { if (tid.has(x.id) || baseIds.has(x.id) || !x.label || !used.has(x.label)) return x; const p = prefix(x); if (!p) return x; const nx = { ...x, label: nextLabel(out[k], p) }; used.set(nx.label, nx.id); return nx; }); };
+  relabel('nodes', x => NODE_TYPES[x.type]?.short); relabel('pipes', () => 'P'); relabel('structures', x => STRUCT_TYPES[x.type] ? STRUCT_TYPES[x.type].short + '-' : null);
+  // Pipa yang node ujungnya sudah dihapus di perangkat lain
+  if (Array.isArray(out.nodes) && Array.isArray(out.pipes)) { const ids = new Set(out.nodes.map(n => n.id)); out.pipes = out.pipes.filter(p => ids.has(p.from) && ids.has(p.to)); }
+  return out;
+}
 const projectKey = (user) => user ? STORAGE_KEY + ':' + user.uid : STORAGE_KEY;
 function loadInitialProject(key = STORAGE_KEY) {
   try {
@@ -3933,8 +3976,12 @@ function LeafletMap(props) {
     if (LAST_VIEW && LAST_VIEW.key === props.projKey) map.setView(LAST_VIEW.c, LAST_VIEW.z);
     else fit(map, project.nodes);
     setTimeout(() => map.invalidateSize(), 50);
-    const ro = new ResizeObserver(() => map.invalidateSize()); ro.observe(divRef.current);
-    return () => { ro.disconnect(); map.remove(); mapRef.current = null; };
+    // Hanya saat ukuran kotak peta benar-benar berubah, sekali per frame (mencegah putaran ubah-ukuran tanpa henti)
+    let roRaf = 0, roLast = '';
+    const ro = new ResizeObserver(() => { cancelAnimationFrame(roRaf); roRaf = requestAnimationFrame(() => { const el = divRef.current; if (!el || !mapRef.current) return;
+      const k = el.clientWidth + 'x' + el.clientHeight; if (k !== roLast && el.clientWidth > 0 && el.clientHeight > 0) { roLast = k; map.invalidateSize(); } }); });
+    ro.observe(divRef.current);
+    return () => { cancelAnimationFrame(roRaf); ro.disconnect(); map.remove(); mapRef.current = null; };
   }, []);
 
   // Tampilan peta: jaringan proyek → koordinat lokasi pekerjaan → posisi GPS perangkat → bawaan
@@ -3964,7 +4011,7 @@ function LeafletMap(props) {
     const pos = props.gpsPos; if (!pos) return;
     L.circle([pos.lat, pos.lng], { pane: 'tracks', radius: pos.acc || 10, color: '#2563eb', weight: 1, fillColor: '#3b82f6', fillOpacity: 0.12, interactive: false }).addTo(g);
     L.circleMarker([pos.lat, pos.lng], { pane: 'gpspos', radius: 8, color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1, interactive: false }).addTo(g);
-    if (props.follow) map.panTo([pos.lat, pos.lng], { animate: true });
+    if (props.follow && !(pos.acc > 200)) map.panTo([pos.lat, pos.lng], { animate: true }); // lokasi perkiraan jaringan (± ratusan m–km) tidak menggeser peta
   }, [props.gpsPos, props.follow]);
 
   useEffect(() => {
@@ -8226,8 +8273,9 @@ function OfficerPicker({ project, setProject, officerId, onPick, onCancel }) {
 function SiteField({ project, setMeta, gps }) {
   const m = project.meta; const [q, setQ] = useState(m.location || ''); const [busy, setBusy] = useState(''); const [msg, setMsg] = useState('');
   const set = (ll, src) => { setMeta('lat', +(+ll.lat).toFixed(7)); setMeta('lng', +(+ll.lng).toFixed(7)); setMeta('siteSrc', src); setMsg(''); };
-  const useGps = () => { if (gps?.pos) { set(gps.pos, 'gps'); return; } if (!navigator.geolocation) { setMsg('Perangkat tidak mendukung GPS.'); return; } setBusy('gps');
-    navigator.geolocation.getCurrentPosition(p => { setBusy(''); set({ lat: p.coords.latitude, lng: p.coords.longitude }, 'gps'); }, (e) => { setBusy(''); setMsg('Lokasi GPS tidak didapat: ' + (e.message || 'izin ditolak')); }, { enableHighAccuracy: true, timeout: 15000 }); };
+  const okAcc = (acc) => { if (acc > 1000) { setMsg(`Lokasi perangkat ini hanya perkiraan dari jaringan (±${Math.round(acc / 1000)} km), bisa meleset ke wilayah lain. Cari nama desa atau tempel koordinat saja.`); return false; } return true; };
+  const useGps = () => { if (gps?.pos && gps.pos.acc <= 1000) { set(gps.pos, 'gps'); return; } if (!navigator.geolocation) { setMsg('Perangkat tidak mendukung GPS.'); return; } setBusy('gps');
+    navigator.geolocation.getCurrentPosition(p => { setBusy(''); if (okAcc(p.coords.accuracy)) set({ lat: p.coords.latitude, lng: p.coords.longitude }, 'gps'); }, (e) => { setBusy(''); setMsg('Lokasi GPS tidak didapat: ' + (e.message || 'izin ditolak')); }, { enableHighAccuracy: true, timeout: 15000 }); };
   const search = async () => { if (!q.trim()) return; setBusy('cari'); setMsg('');
     try { const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=id&q=' + encodeURIComponent(q.trim())); const j = await r.json();
       if (j[0]) { set({ lat: +j[0].lat, lng: +j[0].lon }, 'cari'); setMsg('Ditemukan: ' + j[0].display_name); } else setMsg('Lokasi tidak ditemukan; coba nama desa + kecamatan + kabupaten.'); }
@@ -9964,7 +10012,7 @@ function App({ user, api }) {
     let p = curId && localLib.get(curId);
     if (!p) { const init = loadInitialProject(projectKey(user)); const isEx = !init.cloud && init.meta?.name === createExampleProject().meta.name; // akun baru: contoh = latihan di perangkat (tanpa kuota)
       p = ensureCloud(init, user); if (isEx) p = { ...p, cloud: { ...p.cloud, demo: true } }; localLib.put(user.uid, p); localLib.setSync(p.cloud.id, { dirty: true }); p = { ...p, __fresh: true }; }
-    lsSet(CURK(user.uid), JSON.stringify(p.cloud.id)); return p;
+    lsSet(CURK(user.uid), JSON.stringify(p.cloud.id)); if (!localLib.sync(p.cloud.id).dirty && localLib.sync(p.cloud.id).rev != null) BASES.set(p.cloud.id, p); return p;
   });
   const store = useMemo(() => makeCloudStore(api), [api]);
   const freshRef = useRef(!!project.__fresh); // perangkat baru: cek dulu proyek milik pengguna di cloud
@@ -9980,6 +10028,7 @@ function App({ user, api }) {
   const readOnly = !!store && project.cloud.ownerUid !== user.uid && !user.admin && !crewEdit;
   const netOnly = readOnly && (!isCrew || !!project.cloud.netOnly);
   const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
+  if (window.__WASHLY_TEST) window.__WASHLY_TEST.app = { get: () => projectRef.current, set: (u) => setProject(u) };
   const history = useRef([]); const [histLen, setHistLen] = useState(0);
   const officerRef = useRef(null);
   const setProject = useCallback((upd, opts = {}) => {
@@ -10074,6 +10123,10 @@ function App({ user, api }) {
   const markHere = (kind) => requireOfficer(() => markHereNow(kind));
   const markHereNow = (kind) => {
     const pos = gps.pos; if (!pos) { setToast('Menunggu posisi GPS…'); return; }
+    // Laptop/HP tanpa sinyal GPS memakai lokasi perkiraan jaringan (bisa meleset ratusan meter s.d. ke kota lain): jangan buat titik
+    const lim = Math.max(100, 5 * (+project.settings.gpsMaxAcc || 20));
+    if (!(pos.acc <= lim)) { setToast(`Akurasi lokasi terlalu rendah (±${Math.round(pos.acc || 0)} m), titik tidak dibuat. Perangkat ini kemungkinan memakai lokasi perkiraan dari jaringan, bukan GPS. Tunggu sinyal GPS di area terbuka, atau klik langsung di peta.`); return; }
+    if (pos.t && Date.now() - pos.t > 60000) { setToast('Posisi GPS sudah lebih dari 1 menit tidak diperbarui. Tunggu sebentar, lalu coba lagi.'); return; }
     const isSt = kind.startsWith('st:');
     const id = createPoint(pos, kind, { connect: !isSt && prefs.connectGps, chain: !isSt, alt: pos.alt });
     bufRef.current = []; setSelection({ kind: isSt ? 'struct' : 'node', id });
@@ -10086,6 +10139,8 @@ function App({ user, api }) {
     if (pos.acc > (+s.gpsMaxAcc || 20)) return;
     const last = lastPtRef.current;
     if (last && haversine({ lat: last[0], lng: last[1] }, pos) < Math.max(1, +s.gpsMinStep || 3)) return;
+    // Buang lompatan posisi yang mustahil (> 40 m/detik ≈ 144 km/jam), biasanya dari peralihan ke lokasi jaringan
+    if (last && last[4] && pos.t) { const dt = (pos.t - last[4]) / 1000; const d = haversine({ lat: last[0], lng: last[1] }, pos); if (dt <= 0 || d / Math.max(dt, 1) > 40) return; }
     const pt = [+pos.lat.toFixed(7), +pos.lng.toFixed(7), pos.alt != null ? round2(pos.alt) : null, Math.round(pos.acc), pos.t || Date.now()];
     lastPtRef.current = pt;
     patchProject(p => ({ ...p, tracks: (p.tracks || []).map(t => t.id === rec.trackId ? { ...t, points: [...t.points, pt] } : t) }));
@@ -10183,23 +10238,59 @@ function App({ user, api }) {
   const rab = useMemo(() => buildRAB(project, boq), [project, boq]);
 
   // ---- Simpan otomatis ke perangkat & sinkron ke cloud ----
+  // Satu pengiriman per perangkat pada satu waktu (pengiriman beruntun dari perangkat yang sama tidak boleh saling bertabrakan),
+  // dijeda minimal beberapa detik agar 20+ perangkat di satu proyek tidak membanjiri dokumen cloud yang sama.
+  const pushBusy = useRef(false); const pushAgain = useRef(null); const pushAt = useRef(0); const pushTimer = useRef(null);
   const pushCloud = useCallback(async (p, opts = {}) => {
     if (!store) return; const id = p.cloud.id;
     if (p.cloud.demo) { if (id === projectRef.current.cloud.id) setSync({ state: 'demo' }); return; } // proyek contoh: tidak dikirim ke cloud
     const rvw = p.cloud.reviewers || {}; const isRv = [rvw.checker?.uid, rvw.approver?.uid, rvw.surveyor?.uid, rvw.drafter?.uid].includes(user.uid);
     if (p.cloud.ownerUid !== user.uid && !user.admin && !isRv) { if (id === projectRef.current.cloud.id) setSync({ state: 'readonly' }); return; }
     if (!navigator.onLine) { if (id === projectRef.current.cloud.id) setSync({ state: 'offline' }); return; }
-    const str = JSON.stringify(p); if (id === projectRef.current.cloud.id) setSync({ state: 'saving' });
+    if (pushBusy.current) { pushAgain.current = { id, opts }; return; }
+    const wait = pushAt.current - Date.now();
+    if (wait > 0 && !opts.overwrite) { clearTimeout(pushTimer.current); pushTimer.current = setTimeout(() => { const c = projectRef.current; pushCloud(c.cloud.id === id ? c : (localLib.get(id) || p), opts); }, wait); return; }
+    const str = JSON.stringify(p);
+    if (!opts.overwrite && cleanRef.current.id === id && cleanRef.current.str === str && !localLib.sync(id).dirty) return;
+    pushBusy.current = true; if (id === projectRef.current.cloud.id) setSync({ state: 'saving' });
+    let retry = null;
     try {
       const s = localLib.sync(id); const { rev } = await store.save(p, opts.overwrite ? undefined : s.rev, user, str);
+      BASES.set(id, p); pushAt.current = Date.now() + 4000;
       const stillSame = id === projectRef.current.cloud.id && JSON.stringify(projectRef.current) === str;
       localLib.setSync(id, { rev, dirty: !stillSame && id === projectRef.current.cloud.id });
       if (id === projectRef.current.cloud.id) { if (stillSame) cleanRef.current = { id, str }; setSync({ state: 'saved', at: new Date() }); }
     } catch (e) {
-      if (e.conflict) { setConflict({ ...e.conflict, name: p.meta.name, project: p }); setSync({ state: 'conflict' }); }
-      else if (id === projectRef.current.cloud.id) setSync({ state: navigator.onLine ? 'error' : 'offline', msg: e.message });
-    }
+      if (e.conflict && (opts.tries || 0) < 4) {
+        // Perangkat lain menyimpan lebih dulu: gabungkan otomatis lalu kirim ulang (tanpa dialog, tanpa ada data yang tertimpa)
+        pushAt.current = Date.now() + 2000 + Math.random() * 6000;
+        try { const merged = await mergeRemote(id, p); if (merged) retry = { p: merged, opts: { tries: (opts.tries || 0) + 1 } }; else if (id === projectRef.current.cloud.id) setSync({ state: 'saved', at: new Date() }); }
+        catch (x) { if (id === projectRef.current.cloud.id) setSync({ state: navigator.onLine ? 'error' : 'offline', msg: x.message }); }
+      }
+      else if (e.conflict) { setConflict({ ...e.conflict, name: p.meta.name, project: p }); setSync({ state: 'conflict' }); }
+      else { pushAt.current = Date.now() + 5000; if (id === projectRef.current.cloud.id) setSync({ state: navigator.onLine ? 'error' : 'offline', msg: e.message }); }
+    } finally { pushBusy.current = false; }
+    if (retry) { pushCloud(retry.p, retry.opts); return; }
+    const again = pushAgain.current; pushAgain.current = null;
+    if (again) { const c = projectRef.current; pushCloud(c.cloud.id === again.id ? c : (localLib.get(again.id) || p), again.opts); }
   }, [store, user]);
+  // Ambil versi cloud terbaru dan gabungkan dengan perubahan di perangkat ini yang belum terkirim.
+  // Mengembalikan proyek hasil gabungan bila masih ada perubahan lokal yang perlu dikirim, atau null bila sudah sama dengan cloud.
+  const mergeRemote = async (id, mineFallback) => {
+    const base = BASES.get(id) || null; const r = await store.load(id); const remoteStr = JSON.stringify(r.project);
+    BASES.set(id, r.project);
+    if (id === projectRef.current.cloud.id) {
+      setProjectRaw(cur => cur.cloud.id !== id ? cur : (JSON.stringify(cur) === JSON.stringify(base) || !base && JSON.stringify(cur) === remoteStr ? r.project : normalizeProject(merge3(base, cur, r.project))));
+      await new Promise(res => setTimeout(res, 80));
+      const now = projectRef.current; if (now.cloud.id !== id) return null;
+      const str = JSON.stringify(now); const clean = str === remoteStr;
+      localLib.put(user.uid, now, str); localLib.setSync(id, { rev: r.rev, dirty: !clean });
+      if (clean) { cleanRef.current = { id, str }; return null; }
+      return now;
+    }
+    const mine = localLib.get(id) || mineFallback; const merged = normalizeProject(merge3(base, mine, r.project)); const clean = JSON.stringify(merged) === remoteStr;
+    localLib.put(user.uid, merged); localLib.setSync(id, { rev: r.rev, dirty: !clean }); return clean ? null : merged;
+  };
   useEffect(() => {
     const t = setTimeout(() => {
       const str = JSON.stringify(project); const id = project.cloud.id;
@@ -10218,7 +10309,7 @@ function App({ user, api }) {
     try {
       if (freshRef.current) {
         const mine = await store.list('mine', user); const tmp = projectRef.current;
-        if (mine.length) { const r = await store.load(mine[0].id); localLib.remove(user.uid, tmp.cloud.id); localLib.put(user.uid, r.project); localLib.setSync(mine[0].id, { rev: r.rev, dirty: false });
+        if (mine.length) { const r = await store.load(mine[0].id); BASES.set(mine[0].id, r.project); localLib.remove(user.uid, tmp.cloud.id); localLib.put(user.uid, r.project); localLib.setSync(mine[0].id, { rev: r.rev, dirty: false });
           freshRef.current = false; switchTo(r.project); setToast(`Membuka proyek terakhir Anda: "${r.project.meta.name}"`); setSync({ state: 'saved', at: new Date() }); return; }
         freshRef.current = false;
       }
@@ -10227,8 +10318,8 @@ function App({ user, api }) {
     try {
       const m = await store.meta(id);
       if (m && (s.rev == null || m.rev > s.rev)) {
-        if (!s.dirty) { const r = await store.load(id); localLib.put(user.uid, r.project); localLib.setSync(id, { rev: r.rev, dirty: false }); cleanRef.current = { id, str: JSON.stringify(r.project) }; setProjectRaw(r.project); history.current = []; setHistLen(0); setToast(`Memuat versi terbaru "${r.project.meta.name}" dari cloud`); setSync({ state: 'saved', at: new Date() }); }
-        else if (cur.cloud.ownerUid === user.uid || user.admin || !readOnlyRef.current) { setConflict({ by: m.updatedByName, at: m.updatedAt, rev: m.rev, name: cur.meta.name, project: cur }); setSync({ state: 'conflict' }); }
+        if (!s.dirty) { const r = await store.load(id); BASES.set(id, r.project); localLib.put(user.uid, r.project); localLib.setSync(id, { rev: r.rev, dirty: false }); cleanRef.current = { id, str: JSON.stringify(r.project) }; setProjectRaw(r.project); history.current = []; setHistLen(0); setToast(`Memuat versi terbaru "${r.project.meta.name}" dari cloud`); setSync({ state: 'saved', at: new Date() }); }
+        else if (cur.cloud.ownerUid === user.uid || user.admin || !readOnlyRef.current) { const mg = await mergeRemote(id, cur); setToast(`Perubahan dari ${m.updatedByName || 'perangkat lain'} digabungkan dengan data di perangkat ini`); if (mg) await pushCloud(mg); else setSync({ state: 'saved', at: new Date() }); }
         else setSync({ state: 'readonly' });
       } else if (!m || s.dirty || (!m.netV && (cur.cloud.ownerUid === user.uid || user.admin))) await pushCloud(cur); else setSync({ state: readOnly ? 'readonly' : 'saved', at: new Date() });
       for (const it of localLib.list(user.uid)) { if (it.id !== id && localLib.sync(it.id).dirty) { const p = localLib.get(it.id); if (p) await pushCloud(p); } }
@@ -10241,17 +10332,24 @@ function App({ user, api }) {
   const pullRef = useRef(false);
   useEffect(() => {
     if (!store || !store.watch) return; const id = project.cloud.id;
-    return store.watch(id, async (m) => {
-      if (!m || m.updatedByDev === DEVICE_ID || pullRef.current) return; const s = localLib.sync(id);
+    let alive = true;
+    const pull = async (m) => {
+      if (!alive || !m || pullRef.current) return; const s = localLib.sync(id);
       if (s.rev != null && (m.rev || 0) <= s.rev) return;
-      if (s.dirty || freshRef.current || id !== projectRef.current.cloud.id) return; // sedang diedit di sini: penyelesaian lewat dialog konflik saat menyimpan
+      if (freshRef.current || id !== projectRef.current.cloud.id) return;
+      if (pushBusy.current) return; // pengiriman yang sedang berjalan akan menggabungkan sendiri bila bertabrakan
       pullRef.current = true;
-      try { const r = await store.load(id); if (id !== projectRef.current.cloud.id || localLib.sync(id).dirty) return;
-        localLib.put(user.uid, r.project); localLib.setSync(id, { rev: r.rev, dirty: false }); cleanRef.current = { id, str: JSON.stringify(r.project) };
-        setProjectRaw(r.project); history.current = []; setHistLen(0); setSync({ state: 'saved', at: new Date() });
-        setToast(`Data terbaru dari ${m.updatedFrom || 'perangkat lain'} (${m.updatedByName || 'petugas'}) dimuat otomatis`); }
-      catch (e) {} finally { pullRef.current = false; }
-    });
+      try {
+        // Selalu digabung (bukan ditimpa): titik jejak/edit yang baru dibuat di sini dan belum terkirim tidak ikut hilang
+        const changed = await mergeRemote(id);
+        if (!changed) { setSync({ state: readOnlyRef.current ? 'readonly' : 'saved', at: new Date() });
+          setToast(`Data terbaru dari ${m.updatedFrom || 'perangkat lain'} (${m.updatedByName || 'petugas'}) dimuat otomatis`); }
+      } catch (e) {} finally { pullRef.current = false; }
+      // Ada versi yang lebih baru selama memuat? ambil lagi
+      setTimeout(async () => { try { const m2 = await store.meta(id); if (m2 && m2.updatedByDev !== DEVICE_ID) pull(m2); } catch (e) {} }, 800);
+    };
+    const un = store.watch(id, (m) => { if (m && m.updatedByDev !== DEVICE_ID) pull(m); });
+    return () => { alive = false; un && un(); };
   }, [store, project.cloud.id]);
   useEffect(() => {
     if (!store || !store.watchMine) return; const seen = new Set(); let first = true;
@@ -10262,12 +10360,12 @@ function App({ user, api }) {
   }, [store, user]);
   useEffect(() => { const v = () => { if (document.visibilityState === 'visible') syncAll(); }; document.addEventListener('visibilitychange', v); return () => document.removeEventListener('visibilitychange', v); }, [syncAll]);
   // ---- Buka / buat / salin / hapus proyek ----
-  const switchTo = (p) => { if (p.__fresh) { p = { ...p }; delete p.__fresh; } stopRec(); setActiveNode(null); history.current = []; setHistLen(0); cleanRef.current = { id: p.cloud.id, str: localLib.sync(p.cloud.id).dirty ? '' : JSON.stringify(p) };
+  const switchTo = (p) => { if (p.__fresh) { p = { ...p }; delete p.__fresh; } if (!localLib.sync(p.cloud.id).dirty && localLib.sync(p.cloud.id).rev != null && !BASES.has(p.cloud.id)) BASES.set(p.cloud.id, p); stopRec(); setActiveNode(null); history.current = []; setHistLen(0); cleanRef.current = { id: p.cloud.id, str: localLib.sync(p.cloud.id).dirty ? '' : JSON.stringify(p) };
     setProjectRaw(p); lsSet(CURK(user.uid), JSON.stringify(p.cloud.id)); setSelection(null); setConflict(null); setSync({ state: store ? 'idle' : 'local' }); setTab('map'); };
   const saveCurrentLocal = () => { const c = projectRef.current; if (!localLib.put(user.uid, c)) { localLib.evict(user.uid, c.cloud.id); localLib.put(user.uid, c); } };
   const fetchProject = async (it) => {
     const s = localLib.sync(it.id); let p = localLib.get(it.id);
-    if (store && navigator.onLine && (!p || (!s.dirty && (it.rev || 0) > (s.rev ?? -1)))) { const r = await store.load(it.id); p = r.project; localLib.put(user.uid, p); localLib.setSync(it.id, { rev: r.rev, dirty: false }); }
+    if (store && navigator.onLine && (!p || (!s.dirty && (it.rev || 0) > (s.rev ?? -1)))) { const r = await store.load(it.id); p = r.project; BASES.set(it.id, p); localLib.put(user.uid, p); localLib.setSync(it.id, { rev: r.rev, dirty: false }); }
     if (!p) throw new Error('Proyek ini belum tersimpan di perangkat ini dan perangkat sedang offline.');
     return p;
   };
@@ -10486,7 +10584,7 @@ function App({ user, api }) {
       onNew={(k) => newProject(k === 'example' ? createExampleProject() : createEmptyProject(), k === 'example' ? undefined : 'Proyek baru', { demo: k === 'example' })} onDuplicate={duplicateProject} onDelete={deleteProject} onImport={() => { setLibOpen(false); fileRef.current.click(); }} />}
     {reviewOpen && !netOnly && <ReviewDialog project={project} user={user} api={api} onClose={() => setReviewOpen(false)} onAct={(to, note, extra) => { reviewAct(to, note, extra); setToast(to === 'sign' ? 'Tanda tangan tersimpan' : to === 'assign' ? 'Penunjukan disimpan' : `Status proyek: ${PSTATUS[to][0]}`); setTimeout(() => { if (store) pushCloud(projectRef.current); }, 400); }} />}
     {conflict && <ConflictDialog info={conflict} canOverwrite={conflict.project.cloud.ownerUid === user.uid || user.admin} onClose={() => setConflict(null)}
-      onCloud={async () => { try { const r = await store.load(conflict.project.cloud.id); localLib.put(user.uid, r.project); localLib.setSync(r.project.cloud.id, { rev: r.rev, dirty: false }); if (conflict.project.cloud.id === projectRef.current.cloud.id) switchTo(r.project); setConflict(null); setSync({ state: 'saved', at: new Date() }); } catch (e) { setToast(e.message); } }}
+      onCloud={async () => { try { const r = await store.load(conflict.project.cloud.id); BASES.set(conflict.project.cloud.id, r.project); localLib.put(user.uid, r.project); localLib.setSync(r.project.cloud.id, { rev: r.rev, dirty: false }); if (conflict.project.cloud.id === projectRef.current.cloud.id) switchTo(r.project); setConflict(null); setSync({ state: 'saved', at: new Date() }); } catch (e) { setToast(e.message); } }}
       onMine={async () => { const p = conflict.project; setConflict(null); await pushCloud(p, { overwrite: true }); }}
       onCopy={async () => { const mine = conflict.project; setConflict(null); try { const r = await store.load(mine.cloud.id); localLib.put(user.uid, r.project); localLib.setSync(r.project.cloud.id, { rev: r.rev, dirty: false }); } catch (e) {} newProject(mine, mine.meta.name + ' (versi saya)'); }} />}
     {userAdmin && <UserAdminDialog api={api} me={user} onClose={() => setUserAdmin(false)} onProfile={id => setProfileOf(id)} />}
