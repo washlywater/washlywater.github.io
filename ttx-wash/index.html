@@ -135,6 +135,19 @@ textarea{min-height:80px}
 .livetools{position:absolute;right:10px;bottom:10px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .livetools label{display:flex;align-items:center;gap:5px;margin:0;background:rgba(23,38,63,.86);color:#fff;border:1px solid rgba(243,210,122,.7);border-radius:999px;padding:3px 11px;font-size:13px}
 .livetools input{width:16px;height:16px;accent-color:var(--gold)}
+.lt-ph{position:absolute;right:10px;top:46px;width:200px;background:rgba(23,38,63,.9);color:#fff;border:2px solid rgba(243,210,122,.85);border-radius:14px;padding:8px 12px 10px;pointer-events:none;box-shadow:0 6px 16px rgba(0,0,0,.3)}
+.lt-ph .l{font:700 12px/1.3 Nunito,sans-serif;color:#f3d27a}.lt-ph .big{font:800 38px/1.05 "Baloo 2",sans-serif;letter-spacing:.5px}.lt-ph .s{font-size:12px;opacity:.85}
+.lt-ph.warn{border-color:#f39c12}.lt-ph.warn .big{color:#ffc56b}.lt-ph.over{border-color:#ff5a4a;animation:ltblink 1s steps(2) infinite}.lt-ph.over .big{color:#ff8a7d}
+@keyframes ltblink{50%{box-shadow:0 0 0 4px rgba(255,90,74,.45)}}
+.lt-bar{height:6px;border-radius:9px;background:rgba(255,255,255,.18);overflow:hidden;margin-top:6px}.lt-bar i{display:block;height:100%;background:#4cc36a;transition:width .9s linear}
+.warn>.lt-bar i,.lt-bar.warn i{background:#f39c12}.over>.lt-bar i,.lt-bar.over i{background:#ff5a4a}
+.lt-inj{position:absolute;left:10px;bottom:10px;width:min(330px,46%);max-height:58%;overflow:auto;background:rgba(23,38,63,.9);color:#fff;border:2px solid rgba(243,210,122,.85);border-radius:14px;padding:8px 10px;box-shadow:0 6px 16px rgba(0,0,0,.3)}
+.lt-inj h3{margin:0 0 4px;font:800 14px/1.3 "Baloo 2",sans-serif;color:#f3d27a}.lt-inj .it{border-top:1px solid rgba(255,255,255,.14);padding:5px 0 6px}
+.lt-inj .r1{display:flex;gap:6px;align-items:baseline}.lt-inj .who{font:700 12.5px Nunito,sans-serif;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lt-inj .cd{font:800 17px/1 "Baloo 2",sans-serif}.lt-inj .cd.warn{color:#ffc56b}.lt-inj .cd.over{color:#ff8a7d}.lt-inj .cd.ok{color:#7ee08f;font-size:13px}
+.lt-inj .tx{font-size:11.5px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lt-inj .pt{display:inline-block;font-size:11px;border-radius:999px;padding:0 7px;margin:2px 4px 0 0;background:rgba(255,255,255,.12)}.lt-inj .pt.y{background:#1f7a35}
+.lt-inj .it.done{opacity:.6}
+@media(max-width:860px){.lt-ph{width:150px;top:auto;bottom:52px}.lt-ph .big{font-size:28px}.lt-inj{position:static;width:auto;max-height:none;margin:6px}}
 .feed{background:linear-gradient(180deg,#fffdf6,#fbf2dc);border:2px solid var(--gold);border-radius:16px;padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:7px;box-shadow:0 0 0 1px #8a6220}
 .feed h2{font-size:20px}
 .fi{border-left:5px solid #d9c28c;background:#fffef9;border-radius:10px;padding:7px 10px;font-size:13.5px;line-height:1.35;animation:pop .3s ease-out;box-shadow:0 1px 4px rgba(120,90,30,.1)}
@@ -925,7 +938,7 @@ if(!overview)list.push({p:meRow()||{id:'me',avatar:0,name:'Kamu'},o:G.me,me:1});
 list.sort((a,b)=>a.o.y-b.o.y);
 for(const it of list){const mv=it.me?G.me.mv:it.o.mv;drawChar(g,it.o.x,it.o.y,it.p.avatar||0,it.p.role,it.o.d||'down',mv?now/105:null,it.me,it.p.org)}
 if(!overview){for(const z of ZONES){const n=tasksAt(z.id);if(n)questMark(g,(z.x+z.w/2)*TS+(z.blk?28:0),z.y*TS+(z.blk?-6:4),now)}}
-g.setTransform(dpr,0,0,dpr,0,0);g.textAlign='center';g.lineJoin='round';{const vg=g.createRadialGradient(cw/2,ch/2,Math.min(cw,ch)*.35,cw/2,ch/2,Math.max(cw,ch)*.75);vg.addColorStop(0,'rgba(10,20,40,0)');vg.addColorStop(1,'rgba(10,20,40,.28)');g.fillStyle=vg;g.fillRect(0,0,cw,ch)}for(const z of ZONES){const sx=(z.x+z.w/2-cx/TS)*TS*sc,sy=((z.blk?z.y:z.y+z.h)*TS-cy)*sc+(z.blk?-4:-12);if(sx<-90||sx>cw+90||sy<-20||sy>ch+20)continue;plaque(g,z.n,sx,sy,{font:`800 ${overview?12:13}px "Baloo 2",Nunito,sans-serif`,bg:'rgba(23,38,63,.82)',bd:'rgba(243,210,122,.85)',col:'#fff7e0',h:overview?19:21})}for(const it of list){if(it.npc&&!it.near)continue;const sx=(it.o.x-cx)*sc,sy=(it.o.y-cy)*sc-27*sc-6;plaque(g,nameTag(it.p),sx,sy,{font:`700 ${overview?11:12}px Nunito,sans-serif`,bg:it.me?'rgba(240,190,60,.95)':it.npc?'rgba(150,20,120,.82)':'rgba(15,25,40,.62)',col:it.me?'#2b1a00':'#fff',h:16,px:12})}if(overview)drawFx(g,sc,cx,cy,now)}
+g.setTransform(dpr,0,0,dpr,0,0);g.textAlign='center';g.lineJoin='round';{const vg=g.createRadialGradient(cw/2,ch/2,Math.min(cw,ch)*.35,cw/2,ch/2,Math.max(cw,ch)*.75);vg.addColorStop(0,'rgba(10,20,40,0)');vg.addColorStop(1,'rgba(10,20,40,.28)');g.fillStyle=vg;g.fillRect(0,0,cw,ch)}for(const z of ZONES){const sx=(z.x+z.w/2-cx/TS)*TS*sc,sy=((z.blk?z.y:z.y+z.h)*TS-cy)*sc+(z.blk?-4:-12);if(sx<-90||sx>cw+90||sy<-20||sy>ch+20)continue;plaque(g,z.n,sx,sy,{font:`800 ${overview?12:13}px "Baloo 2",Nunito,sans-serif`,bg:'rgba(23,38,63,.82)',bd:'rgba(243,210,122,.85)',col:'#fff7e0',h:overview?19:21})}for(const it of list){if(it.npc&&!it.near)continue;const sx=(it.o.x-cx)*sc,sy=(it.o.y-cy)*sc-27*sc-6;plaque(g,nameTag(it.p),sx,sy,{font:`700 ${overview?11:12}px Nunito,sans-serif`,bg:it.me?'rgba(240,190,60,.95)':it.npc?'rgba(150,20,120,.82)':'rgba(15,25,40,.62)',col:it.me?'#2b1a00':'#fff',h:16,px:12})}if(overview){drawFx(g,sc,cx,cy,now);drawInjBadges(g,sc,cx,cy)}}
 let lastT=performance.now();
 function loop(now){const dt=Math.min(.05,(now-lastT)/1000);lastT=now;updateNPC(dt);
 if(G.mode==='play'){step(dt,now);render(cv,ctx,false,now);const z=zoneAt(G.me.x,G.me.y),h=$('#hint');if(z){h.hidden=false;const n=tasksAt(z.id);h.textContent='A: '+z.n+(n?` (${n} misi)`:'')}else h.hidden=true;
@@ -1083,7 +1096,11 @@ if(r.status==='play'){h+=`<div class="panel"><h2>Misi keputusan fase ini</h2>${p
 <div class="panel"><h2>Pesan inject pemangku kepentingan</h2>${p.msg.map((m,k)=>{const sent=G.events.some(e=>String(e.dkey||'').split('|')[0]==='p-'+m[0]+'-'+ph+'-'+k);return`<div class="item"><span class="tag b">${esc(RN(m[0]))}</span>${sent?'<span class="tag g">terkirim</span>':''}<p>"${esc(m[1])}"</p><button class="btn ghost sm" data-say="${m[0]}" data-k="${k}" type="button">Kirim sebagai ${esc(SHORT[m[0]]||RN(m[0]))}</button></div>`}).join('')}</div>`}
 h+=poskoInbox();
 h+=`</div><div><div class="panel"><h2>Inject dan kejutan</h2><label for="injtx">Inject bebas</label><textarea id="injtx" maxlength="600" placeholder="Situasi baru yang ingin diuji"></textarea><div class="btns" style="margin-top:8px"><button class="btn sm" id="injgo" type="button">Kirim ke semua</button><button class="btn red sm" id="surp" type="button">Tarik kartu kejutan</button></div>${r.surprise?`<div class="item" style="margin-top:10px"><b>Kejutan aktif: ${esc(r.surprise.t)}</b><p>${esc(r.surprise.d)}</p><p class="note">${esc(r.surprise.q)}</p></div>`:''}
-<label for="tmin" style="margin-top:14px">Pengatur waktu fase (menit)</label><div class="btns"><input id="tmin" type="number" value="20" min="1" max="180" style="width:6em"><button class="btn sm" id="tset" type="button">Mulai hitung mundur</button><button class="btn ghost sm" id="toff" type="button">Hapus</button></div>${r.timer_end?`<p class="note">Berakhir pukul ${new Date(r.timer_end).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})}</p>`:''}</div>
+<label style="margin-top:14px">Durasi tiap fase (menit)</label><div class="btns" style="gap:4px">${G.tset.ph.map((v,i)=>`<label style="margin:0;font-size:12px;text-align:center">F${i+1}<input data-tph="${i}" type="number" min="1" max="120" value="${v}" style="width:4.2em;display:block"></label>`).join('')}</div>
+<label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="tauto" ${G.tset.auto?'checked':''} style="width:18px;height:18px">Pasang timer otomatis setiap fase dimulai</label>
+<label style="margin-top:10px">Batas waktu inject di peta (menit)</label><div class="btns" style="gap:4px"><label style="margin:0;font-size:12px">Respon<input data-tset="inj" type="number" min="1" max="30" value="${G.tset.inj}" style="width:4.2em;display:block"></label><label style="margin:0;font-size:12px">Dengan tugas<input data-tset="task" type="number" min="1" max="30" value="${G.tset.task}" style="width:4.2em;display:block"></label><label style="margin:0;font-size:12px">Jawaban Posko<input data-tset="posko" type="number" min="1" max="30" value="${G.tset.posko}" style="width:4.2em;display:block"></label></div>
+<p class="note" style="margin:4px 0 0">Pesan SEGERA ke Posko diberi separuh batas waktu. Pengaturan ini tersimpan di perangkat ini.</p>
+<label for="tmin" style="margin-top:14px">Pengatur waktu fase saat ini (menit)</label><div class="btns"><input id="tmin" type="number" value="${G.tset.ph[r.status==='play'?r.phase:0]}" min="1" max="180" style="width:6em"><button class="btn sm" id="tset" type="button">Mulai hitung mundur</button><button class="btn ghost sm" id="toff" type="button">Hapus</button></div>${r.timer_end?`<p class="note">Berakhir pukul ${new Date(r.timer_end).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})}</p>`:''}</div>
 <div class="panel"><h2>Penyesuaian indikator</h2><div class="row2"><div><label for="adk">Indikator</label><select id="adk">${Object.entries(KEYS).filter(([k])=>k!=='pop').map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></div><div><label for="adv">Nilai (+/−)</label><input id="adv" type="number" value="5"></div></div><label for="adr">Alasan</label><input id="adr" maxlength="200" placeholder="mis. keputusan tim di luar pilihan"><p style="margin-top:8px"><button class="btn sm" id="adgo" type="button">Terapkan</button></p></div>
 <div class="panel"><h2>Papan status</h2>${statusHtml()}</div></div></div>`;return h}
 function evRow(e){const pl=G.players.find(x=>x.id===e.player_id);const own=!!e.player_id&&!['rest'].includes(e.kind);
@@ -1123,10 +1140,10 @@ const used={};G.players.forEach(p=>{if(p.role)used[p.role]=(used[p.role]||0)+1})
 const un=G.players.filter(p=>!p.role),byOrg={};un.forEach(p=>{(byOrg[p.org||'-']=byOrg[p.org||'-']||[]).push(p)});const mixed=[];const lists=Object.values(byOrg);while(lists.some(l=>l.length))lists.forEach(l=>{if(l.length)mixed.push(l.shift())});
 for(const p of mixed){await gm('assign',{id:p.id,role:pick(),approved:true})}await loadAll(false);gmRender(true)}
 else if(t.id==='allow'){t.disabled=true;await loadAll(false);for(const p of G.players.filter(p=>p.role&&!p.approved))await gm('assign',{id:p.id,role:p.role,approved:true});await loadAll(false);gmRender(true)}
-else if(t.id==='start'){await gm('phase',{phase:0,delta:{},text:'Latihan dimulai: Fase 1'});await loadAll(false);gmRender(true)}
+else if(t.id==='start'){await gm('phase',{phase:0,delta:{},text:'Latihan dimulai: Fase 1'});if(G.tset.auto)await gm('timer',{minutes:G.tset.ph[0]});await loadAll(false);gmRender(true)}
 else if(t.id==='next'){if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Klik lagi untuk konfirmasi';return}const i=r.phase,nc=Math.round(s.pop*risk(s,i)*0.0006*DUR[i]),d={cases:nc,frc:-3,hyg:-3};
-if(i<5){if(PHS()[i+1].grow)d.pop=Math.round(s.pop*(PHS()[i+1].grow-1));G.forceNext=false;await gm('phase',{phase:i+1,delta:d,text:`Fase ${i+1} berakhir: +${nc} kasus diare baru. Fase ${i+2} dimulai.`})}
-else{await gm('adjust',{delta:d,text:`Fase 6 berakhir: +${nc} kasus diare baru.`});await gm('status',{status:'end'})}await loadAll(false);gmRender(true)}
+if(i<5){if(PHS()[i+1].grow)d.pop=Math.round(s.pop*(PHS()[i+1].grow-1));G.forceNext=false;await gm('phase',{phase:i+1,delta:d,text:`Fase ${i+1} berakhir: +${nc} kasus diare baru. Fase ${i+2} dimulai.`});if(G.tset.auto)await gm('timer',{minutes:G.tset.ph[i+1]})}
+else{await gm('adjust',{delta:d,text:`Fase 6 berakhir: +${nc} kasus diare baru.`});await gm('status',{status:'end'});await gm('timer',{})}await loadAll(false);gmRender(true)}
 else if(t.id==='reset'){if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Klik lagi: semua keputusan dan log dihapus';return}await gm('reset',{state:initState(s.pop0||s.pop,s.b0||1000,s.mode)});await loadAll(true);gmRender(true)}
 else if(t.dataset.say){const ph=r.phase,k=+t.dataset.k,m=PHS()[ph].msg[k];const tk=TASKX()['p'+ph+'-'+k];await gm('say',{role:m[0],target:'semua',text:m[1],dkey:'p-'+m[0]+'-'+ph+'-'+k+(tk?'|'+tk:''),delta:{}});await loadAll(false);gmRender(true)}
 else if(t.dataset.saykey){const key=t.dataset.saykey,pr=G.preset[key]||{},txt=($('#pt-'+key)?.value||'').trim();if(!txt)return;t.disabled=true;await gm('say',{role:pr.role,target:$('#pg-'+key).value,text:txt,dkey:key+(()=>{const v=$('#tk-'+key)?.value;if(!v)return'';const d=TASKX()[presetBase(key)]||'';return'|'+v+(d.startsWith(v+'@')?d.slice(v.length):'')})(),delta:pr.fx||{}});await loadAll(false);gmRender(true)}
@@ -1186,6 +1203,37 @@ return h+'</div>'}
 
 /* ============ SIARAN LANGSUNG (peta fasilitator) ============ */
 G.fx=[];G.fxSeen=Infinity;G.liveOpt={bubble:1,link:1,impact:1};
+/* ============ TIMER FASE & TIMER INJECT ============ */
+const TDEF={ph:[12,9,9,9,10,9],inj:3,task:6,posko:2,auto:1},TSET_KEY='ttx-timerset';
+G.tset=(()=>{try{const v=JSON.parse(localStorage.getItem(TSET_KEY)||'{}');return Object.assign({},TDEF,v,{ph:(Array.isArray(v.ph)&&v.ph.length===6)?v.ph:TDEF.ph.slice()})}catch(e){return Object.assign({},TDEF,{ph:TDEF.ph.slice()})}})();
+const saveTset=()=>{try{localStorage.setItem(TSET_KEY,JSON.stringify(G.tset))}catch(e){}};
+const mmss=t=>{const a=Math.abs(Math.round(t/1000));return(t<0?'−':'')+Math.floor(a/60)+':'+String(a%60).padStart(2,'0')};
+const tAt=x=>x&&x.created_at?new Date(x.created_at).getTime():0;
+const phaseStart=ph=>tAt(G.events.find(e=>e.kind==='gm'&&e.phase===ph));
+function injItems(){const r=G.room;if(!r||r.status!=='play')return[];const ph=r.phase,T=G.tset,out=[];
+for(const e of G.events){if(e.phase!==ph)continue;
+if(e.kind==='peran'&&/^[paf]-/.test(e.dkey||'')){const op=optsFor(e),tk=taskOf(e);if(!op&&!tk)continue;const c=op?injChoice(e):null,xd=tk?taskDone(e):null,done=(!op||!!c)&&(!tk||!!xd);
+const parts=[];if(op)parts.push({l:'Respon tim',ok:!!c});if(tk)parts.push({l:tk.X.l+' · '+(SHORT[tk.who]||RN(tk.who)),ok:!!xd});
+out.push({e,k:'inj',role:e.role,who:'Inject '+(SHORT[e.role]||RN(e.role)),tx:parseMsg(e.text).body,t0:tAt(e),lim:(tk?T.task:T.inj)*60000,done,end:done?Math.max(tAt(c),tAt(xd),tAt(e)):0,parts})}
+else if(typeof toPosko==='function'&&toPosko(e)){const pl=G.players.find(p=>p.id===e.player_id),rp=G.events.find(x=>x.reply_to===e.id),done=answered(e),m=parseMsg(e.text);
+out.push({e,k:'posko',pid:e.player_id,who:(m.urg?'SEGERA · ':'')+'Ke Posko dari '+(pl?.name||RN(e.role)),tx:m.body,t0:tAt(e),lim:T.posko*60000*(m.urg?.5:1),done,end:done?(tAt(rp)||tAt(e)):0,parts:[{l:'Jawaban fasilitator',ok:done}]})}}
+return out}
+const injLeft=(it,now)=>it.t0+it.lim-now,lvl=(left,lim)=>left<0?'over':left<lim*.34?'warn':'';
+function phaseTimerHtml(){const r=G.room;if(!r||r.status!=='play')return'';const now=Date.now(),st=phaseStart(r.phase),name='Fase '+(r.phase+1)+' · '+esc(PHS()[r.phase].n);
+if(r.timer_end){const end=new Date(r.timer_end).getTime(),left=end-now,tot=Math.max(1,end-(st||end-G.tset.ph[r.phase]*60000)),c=lvl(left,tot);
+return`<div class="lt-ph ${c}"><div class="l">${name}</div><div class="big">${mmss(left)}</div><div class="s">${left<0?'waktu fase terlewat':'tersisa'}${st?' · berjalan '+mmss(now-st):''}</div><div class="lt-bar"><i style="width:${clamp(left/tot*100,0,100)}%"></i></div></div>`}
+return`<div class="lt-ph"><div class="l">${name}</div><div class="big">${st?mmss(now-st):'0:00'}</div><div class="s">berjalan · timer fase belum dipasang</div></div>`}
+function injTimerHtml(){const it=injItems();if(!it.length)return'';const now=Date.now(),open=it.filter(x=>!x.done).sort((a,b)=>injLeft(a,now)-injLeft(b,now)),done=it.filter(x=>x.done).sort((a,b)=>b.end-a.end).slice(0,3);
+const row=x=>{const left=injLeft(x,now),c=x.done?'ok':lvl(left,x.lim);return`<div class="it ${x.done?'done':''}"><div class="r1"><span class="who">${esc(x.who)}</span><span class="cd ${c}">${x.done?(x.end>x.t0?'Selesai '+mmss(x.end-x.t0):'Selesai'):mmss(left)}</span></div><div class="tx">${esc(x.tx)}</div>${x.parts.map(p=>`<span class="pt ${p.ok?'y':''}">${p.ok?'✓':'…'} ${esc(p.l)}</span>`).join('')}${x.done?'':`<div class="lt-bar ${c}"><i style="width:${clamp(left/x.lim*100,0,100)}%"></i></div>`}</div>`};
+return`<div class="lt-inj"><h3>Timer inject · ${open.length} berjalan${open.filter(x=>injLeft(x,now)<0).length?` · <span style="color:#ff8a7d">${open.filter(x=>injLeft(x,now)<0).length} lewat batas</span>`:''}</h3>${open.map(row).join('')}${done.map(row).join('')}</div>`}
+function timerTick(){if(G.mode!=='gm')return;const a=$('#ltph'),b=$('#ltinj');if(a)a.innerHTML=phaseTimerHtml();if(b){const st=b.firstElementChild?b.firstElementChild.scrollTop:0;b.innerHTML=injTimerHtml();if(b.firstElementChild)b.firstElementChild.scrollTop=st}}
+setInterval(timerTick,1000);
+function drawInjBadges(g,sc,cx,cy){const now=Date.now();for(const it of injItems()){if(it.done)continue;let o=null;
+if(it.k==='inj'&&G.npcOn[it.role])o=G.pos['npc-'+it.role];else if(it.k==='posko')o=G.pos[it.pid];if(!o)continue;
+const left=injLeft(it,now),c=lvl(left,it.lim),x=(o.x-cx)*sc,y=(o.y-cy)*sc-27*sc-30,txt='⏱ '+mmss(left);g.font='800 13px "Baloo 2",sans-serif';const w=g.measureText(txt).width+18;
+g.fillStyle=c==='over'?'#c0392b':c==='warn'?'#e67e22':'#1f7a35';rrect(g,x-w/2,y-10,w,20,10);g.fill();g.lineWidth=2;g.strokeStyle='#fffdf5';g.stroke();
+const fr=clamp(left/it.lim,0,1);g.strokeStyle='rgba(255,255,255,.9)';g.lineWidth=3;g.beginPath();g.moveTo(x-w/2+8,y+12);g.lineTo(x-w/2+8+(w-16)*fr,y+12);g.stroke();
+g.fillStyle='#fff';g.textAlign='center';g.fillText(txt,x,y+5)}}
 const ZK={prod:'sungai',frc:'sungai',dist:'tenda',hyg:'tenda',lat:'jamban',cases:'puskesmas',b:'basecamp',tim:'basecamp',ko:'posko',ak:'posko',efi:'gudang',pop:'tenda'};
 const SK={prod:'L produksi',dist:'L distribusi',lat:'jamban',frc:'kualitas air',hyg:'higiene',cases:'kasus diare',b:'Rp jt',ko:'koordinasi',ak:'akuntabilitas',tim:'kesiapan tim',efi:'efisiensi',pop:'pengungsi'};
 const KC={peran:'#b5179e',keputusan:'#c8102e',pesan:'#2d7fc1',minta:'#c27a00',jawab:'#c27a00',aksi:'#2e8b3e',gm:'#6b3fa0',inject:'#6b3fa0',kejutan:'#6b3fa0',rest:'#888'};
@@ -1230,11 +1278,14 @@ function feedItem(e){const pl=G.players.find(x=>x.id===e.player_id);const lab={p
 const applied=e.delta&&e.kind!=='minta'&&!(e.kind==='jawab'&&e.status!=='approved');
 return`<div class="fi k-${esc(e.kind)}"><b>${esc(lab)}</b>${e.quality?` <b class="${{baik:'good',cukup:'warnc',kurang:'badc'}[e.quality]}">(${esc(e.quality)})</b>`:''} <span class="note">${new Date(e.created_at).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})} · ${esc(pl?.name||(['peran','jawab'].includes(e.kind)&&NPC[e.role]?RN(e.role):'Fasilitator'))}${e.role&&pl?' · '+esc(RN(e.role)):''}${e.target?' → '+esc(RN(e.target)):''}</span>${msgBody(e)}${applied&&fxText(e.delta)?`<div class="note">Dampak: ${esc(fxText(e.delta))}</div>`:''}</div>`}
 function liveFeed(){const ev=G.events.filter(e=>e.kind!=='rest').slice(-40).reverse();return ev.map(feedItem).join('')||'<p class="note">Belum ada aktivitas. Aksi pemain akan muncul di sini dan di peta secara langsung.</p>'}
-function liveHtml(){const O=G.liveOpt;return`<div class="live" id="live"><div class="mapbox"><canvas id="gmcv"></canvas><div class="livebar" id="livebar">${liveBar()}</div>
+function liveHtml(){const O=G.liveOpt;return`<div class="live" id="live"><div class="mapbox"><canvas id="gmcv"></canvas><div class="livebar" id="livebar">${liveBar()}</div><div id="ltph">${phaseTimerHtml()}</div><div id="ltinj">${injTimerHtml()}</div>
 <div class="livetools"><label><input type="checkbox" data-lo="bubble" ${O.bubble?'checked':''}>Balon</label><label><input type="checkbox" data-lo="link" ${O.link?'checked':''}>Garis HT</label><label><input type="checkbox" data-lo="impact" ${O.impact?'checked':''}>Dampak</label><button class="btn sm" id="fs" type="button">Layar penuh</button></div></div>
 <div class="feed"><h2>Aktivitas langsung</h2><p class="note" style="margin:0">Merah: keputusan tim · biru: HT · oranye: permintaan · hijau: aksi · magenta: inject pemangku kepentingan · ungu: fasilitator utama</p><div id="livefeed">${liveFeed()}</div></div></div>`}
 function liveUpdate(){const b=$('#livebar'),f=$('#livefeed');if(b)b.innerHTML=liveBar();if(f){const st=f.parentElement.scrollTop;f.innerHTML=liveFeed();f.parentElement.scrollTop=st}}
-document.addEventListener('change',e=>{const t=e.target;if(t.dataset&&t.dataset.lo){G.liveOpt[t.dataset.lo]=t.checked?1:0}});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset&&t.dataset.lo){G.liveOpt[t.dataset.lo]=t.checked?1:0}
+if(t.dataset&&t.dataset.tph!=null){G.tset.ph[+t.dataset.tph]=clamp(+t.value||G.tset.ph[+t.dataset.tph],1,120);saveTset()}
+if(t.dataset&&t.dataset.tset){G.tset[t.dataset.tset]=clamp(+t.value||G.tset[t.dataset.tset],1,30);saveTset();timerTick()}
+if(t.id==='tauto'){G.tset.auto=t.checked?1:0;saveTset()}});
 document.addEventListener('click',e=>{if(e.target.id==='fs'){const el=$('#live');try{if(document.fullscreenElement)document.exitFullscreen();else el.requestFullscreen()}catch(err){}}});
 
 /* ============ HOME ============ */
