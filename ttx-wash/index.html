@@ -96,6 +96,20 @@ textarea{min-height:80px}
 .sheet header .tabs{margin:0;flex:1;overflow-x:auto}
 .sheet header .tabs button{flex:1 0 auto;padding:0 12px}
 .sheet .body{flex:1;padding:14px 14px 24px;border-top:3px solid var(--gold)}
+.playwrap{flex:1;min-height:0;display:flex;flex-direction:column}
+.playwrap .stage{flex:0 0 44%}
+.playwrap .sheet{position:relative;inset:auto;top:auto;flex:1 1 auto;min-height:0;z-index:3;border-radius:18px 18px 0 0;box-shadow:0 -4px 14px rgba(0,0,0,.3)}
+.playwrap .sheet .close{display:none}
+.playwrap .sheet header{padding:8px 10px 0}
+.playwrap .sheet .body{padding:12px 12px 20px}
+@media(max-width:859px){.playwrap .pad{grid-template-columns:repeat(3,40px);grid-template-rows:repeat(3,40px);left:8px;bottom:8px;gap:2px}.playwrap .pad button{font-size:16px;border-radius:12px}
+.playwrap .ab{right:8px;bottom:8px;gap:8px}.playwrap .ab button{width:50px;height:50px;font-size:18px}.playwrap .ab .a{width:60px;height:60px;margin-bottom:12px}
+.playwrap .hint{bottom:auto;top:8px;font-size:13px}
+#play .dlg{position:fixed;top:calc(52px + env(safe-area-inset-top));left:8px;right:8px;max-height:74vh;z-index:30}}
+@media(min-width:860px){.playwrap{flex-direction:row}.playwrap .stage{flex:1 1 auto}.playwrap .sheet{flex:0 0 clamp(360px,34%,480px);border-radius:0;border-top:0;border-bottom:0;border-right:0;border-left:3px solid var(--gold)}}
+.dlx{display:flex;align-items:center;gap:8px;margin:6px 0 4px;font:700 13px Nunito,sans-serif;color:#1f7a35}.dlx b{font:800 17px/1 "Baloo 2",sans-serif}
+.dlx .lt-bar{flex:1;margin:0;background:#e6d9b8;min-width:60px}.dlx.warn{color:#b35f00}.dlx.over{color:#c0392b}
+.chip.dlc{background:#1f7a35!important}.chip.dlc.warn{background:#d9770f!important}.chip.dlc.over{background:#c0392b!important;animation:ltblink 1s steps(2) infinite}
 .close{background:linear-gradient(180deg,#ef4a63,#b20d29);color:#fff;border:0;border-radius:12px;width:44px;height:44px;font-size:20px;font-family:"Baloo 2",sans-serif;font-weight:800;flex:none;box-shadow:0 3px 0 #6d0718}
 .item{background:#fffef9;border:1px solid var(--line);border-radius:14px;padding:11px 13px;margin-bottom:10px;box-shadow:0 2px 6px rgba(120,90,30,.08)}
 .item h3{font-size:18px;margin-bottom:4px}
@@ -204,7 +218,7 @@ th{font-size:13px;color:var(--mute)}
 <!-- PLAY -->
 <section id="play" class="screen" hidden>
 <div class="hud" id="hud"></div>
-<div class="stage" id="stage">
+<div class="playwrap"><div class="stage" id="stage">
 <canvas id="cv"></canvas>
 <div class="hint" id="hint" hidden></div>
 <div class="msgbar" id="msgbar" hidden></div>
@@ -219,8 +233,9 @@ th{font-size:13px;color:var(--mute)}
 <div class="dlg frame" id="dlg" hidden><h3 id="dlg-t"></h3><div class="txt" id="dlg-x"></div><div class="btns"><span class="note" id="dlg-n"></span><button class="btn red" id="dlg-ok" type="button">Lanjut ▶</button></div></div>
 </div>
 <div class="sheet frame" id="sheet" hidden>
-<header><div class="tabs" id="stabs"><button data-s="misi" type="button">Misi</button><button data-s="ht" type="button">HT <span class="badge" id="unread" hidden></span></button><button data-s="status" type="button">Status</button><button data-s="peran" type="button">Peran</button></div><button class="close" id="sclose" type="button" aria-label="Tutup">✕</button></header>
+<header><div class="tabs" id="stabs"><button data-s="misi" type="button">Misi</button><button data-s="ht" type="button">Pesan &amp; HT <span class="badge" id="unread" hidden></span></button><button data-s="status" type="button">Status</button><button data-s="peran" type="button">Peran</button></div><button class="close" id="sclose" type="button" aria-label="Tutup">✕</button></header>
 <div class="body scrollable" id="sbody"></div>
+</div>
 </div>
 </section>
 
@@ -524,7 +539,13 @@ if(m=k.match(/^f-\w+(?:-(\w+))?$/))return(GEN[m[1]]||GEN.info).o;return null}
 function shuffled(e,opts){const r=rnd((e.id||1)*7919+13),idx=opts.map((_,i)=>i);for(let i=idx.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[idx[i],idx[j]]=[idx[j],idx[i]]}return idx}
 const injChoice=e=>G.choices.find(c=>c.dkey==='i'+e.id);
 const canAnswer=e=>{const role=myRole();return e.kind==='peran'&&optsFor(e)&&isWash(role)&&(e.target==='semua'||e.target===role)};
-function injOptsHtml(e){const opts=optsFor(e);if(!opts)return'';const c=injChoice(e);
+function dlInfo(e,kind){const L=lims(),lim=(kind==='task'?L.task:L.inj)*60000;return{dl:tAt(e)+lim,lim}}
+function dlHtml(e,kind){if(e.phase!==phase())return'';const {dl,lim}=dlInfo(e,kind),left=dl-Date.now(),c=lvl(left,lim);return`<div class="dlx ${c}" data-dl="${dl}" data-lim="${lim}">⏱ <b>${mmss(left)}</b><span class="dlt">${left<0?'lewat batas waktu':'tersisa'}</span><div class="lt-bar"><i style="width:${clamp(left/lim*100,0,100)}%"></i></div></div>`}
+function myDeadlines(){if(!isWash(myRole())||G.room?.status!=='play')return[];const ph=phase(),out=[];for(const e of myTasks())if(e.phase===ph)out.push(dlInfo(e,'task'));for(const e of G.events)if(e.phase===ph&&canAnswer(e)&&!injChoice(e))out.push(dlInfo(e,taskOf(e)?'task':'inj'));return out.sort((a,b)=>a.dl-b.dl)}
+function tickDl(){const now=Date.now();document.querySelectorAll('[data-dl]').forEach(el=>{const left=+el.dataset.dl-now,lim=+el.dataset.lim,c=lvl(left,lim);el.classList.toggle('warn',c==='warn');el.classList.toggle('over',c==='over');const b=el.querySelector('b');if(b)b.textContent=mmss(left);const t=el.querySelector('.dlt');if(t)t.textContent=left<0?'lewat batas waktu':'tersisa';const i=el.querySelector('.lt-bar i');if(i)i.style.width=clamp(left/lim*100,0,100)+'%'})}
+setInterval(()=>{if(G.mode==='play')tickDl()},1000);
+function injOptsHtml(e){const opts=optsFor(e);if(!opts)return'';const c=injChoice(e);if(!c&&canAnswer(e)){return dlHtml(e,taskOf(e)?'task':'inj')+injOptsBody(e,opts,c)}return injOptsBody(e,opts,c)}
+function injOptsBody(e,opts,c){
 if(c){const o=opts[c.choice],who=G.players.find(p=>p.id===c.player_id);return`<div class="fb"><b class="${{baik:'good',cukup:'warnc',kurang:'badc'}[o[1]]}">Respon tim (${o[1]}):</b> ${esc(o[0])}<div class="note">${esc(who?.name||'Anggota tim')} · ${esc(o[3]||OK_FB)}</div></div>`}
 if(!canAnswer(e))return'<p class="note">Menunggu respon tim yang dituju.</p>';
 return'<p style="margin:10px 0 0"><b>Pilih respon tim</b> <span class="note">(tepat: energi +10 · kurang tepat: energi −15; pilihan pertama yang dikirim berlaku untuk tim)</span></p>'+shuffled(e,opts).map((i,n)=>`<button class="opt" type="button" data-ri="${e.id}" data-k="${i}"><b>${'ABC'[n]}</b>${esc(opts[i][0])}</button>`).join('')}
@@ -553,7 +574,7 @@ const myTasks=()=>{const r=myRole();return openTasks(null).filter(e=>taskOf(e).w
 function taskHtml(e,withForm){const t=taskOf(e);if(!t)return'';const d=taskDone(e),xe=taskEv(e),me=myRole()===t.who;
 let h=`<div class="fb" style="background:#fff0d0;border:1px solid #e0b354"><b>Tugas wajib: ${esc(t.X.l)}</b> <span class="note">· dikerjakan ${esc(RN(t.who))}</span>`;
 if(d){h+=`<div><b class="${{baik:'good',cukup:'warnc',kurang:'badc'}[xe?.quality]||''}">Selesai (${esc(xe?.quality||'')})</b> <span class="note">oleh ${esc(G.players.find(p=>p.id===d.player_id)?.name||'tim')}</span></div></div>`;return h}
-if(!me)return h+`<div class="note">Menunggu ${esc(RN(t.who))}. Selama belum selesai, fase tidak bisa dilanjutkan.</div></div>`;
+h+=dlHtml(e,'task');if(!me)return h+`<div class="note">Menunggu ${esc(RN(t.who))}. Selama belum selesai, fase tidak bisa dilanjutkan.</div></div>`;
 if(!withForm)return h+`<div class="note">${esc(t.X.desc)} Misi keputusanmu terkunci sampai tugas ini selesai.</div><button class="btn red sm" data-dotask="${e.id}" type="button" style="margin-top:6px">Kerjakan sekarang</button></div>`;
 h+=`<div class="note" style="margin-bottom:4px">${esc(t.X.desc)}</div>`+t.X.f.map(f=>`<label for="xf-${e.id}-${f.id}">${esc(f.l)}</label>${f.num?`<input id="xf-${e.id}-${f.id}" type="number" inputmode="decimal" step="any">`:`<textarea id="xf-${e.id}-${f.id}" maxlength="300" style="min-height:56px"></textarea>`}`).join('')+`<p style="margin-top:8px"><button class="btn red" data-xsubmit="${e.id}" type="button">Kirim ${esc(t.X.l.toLowerCase())}</button></p></div>`;return h}
 async function submitTask(btn){const id=+btn.dataset.xsubmit,e=G.events.find(x=>x.id===id),t=taskOf(e);if(!t)return;const s=S(),vals={},miss=[],off=[];
@@ -575,7 +596,7 @@ function htTargets(role,present){const team=present.filter(isWash).filter(r=>r!=
 return(f?'<option value="posko">Posko utama (pemangku kepentingan)</option>':'')+'<option value="semua">Semua tim WASH</option>'+(f?team:team.filter(r=>FOCAL.includes(r))).map(r=>`<option value="${r}" ${!f&&r==='koord'?'selected':''}>${esc(RN(r))}</option>`).join('')}
 let AC=null;document.addEventListener('pointerdown',()=>{try{AC=AC||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}},{once:true});
 function chirp(){try{navigator.vibrate&&navigator.vibrate([120,60,120])}catch(e){}try{if(!AC)return;const o=AC.createOscillator(),g=AC.createGain();o.type='square';o.frequency.setValueAtTime(880,AC.currentTime);o.frequency.setValueAtTime(1320,AC.currentTime+.09);g.gain.setValueAtTime(.06,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+.25);o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+.26)}catch(e){}}
-function msgbar(){const bar=$('#msgbar');if(!bar||G.mode!=='play')return;const un=G.events.filter(e=>e.id>G.lastRead&&relevant(e));if(!un.length||!$('#sheet').hidden){bar.hidden=true;return}
+function msgbar(){const bar=$('#msgbar');if(!bar||G.mode!=='play')return;const un=G.events.filter(e=>e.id>G.lastRead&&relevant(e));if(!un.length||G.sheetTab==='ht'){bar.hidden=true;return}
 const e=un[un.length-1],m=parseMsg(e.text),from=e.player_id?(G.players.find(p=>p.id===e.player_id)?.name||RN(e.role))+' · '+RN(e.role):RN(e.role);const urg=un.filter(x=>parseMsg(x.text).urg).length;
 bar.innerHTML=`<div class="t"><b>${un.length} pesan baru${urg?` · ${urg} SEGERA`:''}</b><span>${m.urg?'SEGERA · ':''}${esc(from)}: ${esc(m.body).slice(0,110)}</span></div><button class="btn red sm" type="button" id="mb-open">Buka HT</button><button class="btn ghost sm" type="button" id="mb-read" aria-label="Tandai dibaca">✓</button>`;bar.hidden=false}
 document.addEventListener('click',e=>{if(e.target.id==='mb-open'){openSheet('ht')}else if(e.target.id==='mb-read'){G.lastRead=G.lastId;LS.set('ttx_read_'+G.code,G.lastRead);$('#unread').hidden=true;msgbar()}});
@@ -919,7 +940,7 @@ const choiceOf=(ph,j)=>G.choices.find(c=>c.phase===ph&&c.dkey===ph+'-'+j);
 const choreDone=(role,k)=>G.events.some(e=>e.kind==='aksi'&&e.dkey==='c-'+role+'-'+k&&e.phase===phase());
 const actDone=(role,k,a)=>G.events.some(e=>e.kind==='aksi'&&e.dkey==='a-'+role+'-'+k&&e.player_id===G.auth.id&&(a.once||e.phase===phase()));
 function step(dt,now){let dx=0,dy=0;const d=padDir||(keys.ArrowUp||keys.w?'up':keys.ArrowDown||keys.s?'down':keys.ArrowLeft||keys.a?'left':keys.ArrowRight||keys.d?'right':null);
-const blockedUI=!$('#sheet').hidden||!$('#dlg').hidden||!$('#wait').hidden;
+const blockedUI=!$('#dlg').hidden||!$('#wait').hidden;
 if(d&&!blockedUI){const sp=70*dt;if(d==='up')dy=-sp;if(d==='down')dy=sp;if(d==='left')dx=-sp;if(d==='right')dx=sp;G.me.d=d}
 const m=G.me;const ok=(x,y)=>!blocked(x-4,y-2)&&!blocked(x+4,y-2)&&!blocked(x-4,y)&&!blocked(x+4,y);
 if(dx&&ok(m.x+dx,m.y))m.x+=dx;if(dy&&ok(m.x,m.y+dy))m.y+=dy;m.mv=!!(dx||dy);
@@ -949,7 +970,7 @@ requestAnimationFrame(loop)}
 /* ============ PEMAIN: UI ============ */
 function hud(){const s=S(),me=meRow(),lpd=Math.min(s.prod,s.dist)/s.pop,st=G.room?.status;
 const tm=G.room?.timer_end?Math.round((new Date(G.room.timer_end)-Date.now())/1000):null;
-const mt=isWash(me?.role)?myTasks().length:0;$('#hud').innerHTML=`<span class="chip">${st==='lobby'?'Lobi':st==='end'?'Selesai':'Fase '+(phase()+1)}</span>${mt?`<span class="chip" style="background:#c8102e;border-color:#ffd447">Tugas wajib: ${mt}</span>`:''}<span class="chip">Energi<span class="en"><i style="width:${clamp(me?.energy??100,0,100)}%"></i></span></span><span class="chip">Rp${fmt(s.b)} jt</span><span class="chip">Air ${lpd.toFixed(1)} L</span>${tm!=null?`<span class="chip" style="background:${tm<0?'#c0392b':'rgba(0,0,0,.25)'}">${tm<0?'−':''}${Math.floor(Math.abs(tm)/60)}:${String(Math.abs(tm)%60).padStart(2,'0')}</span>`:''}<span class="chip">${esc(me?.name||'')}${me?.role?' · '+esc(RN(me.role).replace('Tim ','').replace(' layanan WASH','')):''}</span>`}
+const mt=isWash(me?.role)?myTasks().length:0,dls=myDeadlines(),nd=dls[0];$('#hud').innerHTML=`<span class="chip">${st==='lobby'?'Lobi':st==='end'?'Selesai':'Fase '+(phase()+1)}</span>${mt?`<span class="chip" style="background:#c8102e;border-color:#ffd447">Tugas wajib: ${mt}</span>`:''}${nd?`<span class="chip dlc ${lvl(nd.dl-Date.now(),nd.lim)}" data-dl="${nd.dl}" data-lim="${nd.lim}">⏱ <b>${mmss(nd.dl-Date.now())}</b>${dls.length>1?' · '+dls.length+' menunggu':''}</span>`:''}<span class="chip">Energi<span class="en"><i style="width:${clamp(me?.energy??100,0,100)}%"></i></span></span><span class="chip">Rp${fmt(s.b)} jt</span><span class="chip">Air ${lpd.toFixed(1)} L</span>${tm!=null?`<span class="chip" style="background:${tm<0?'#c0392b':'rgba(0,0,0,.25)'}">${tm<0?'−':''}${Math.floor(Math.abs(tm)/60)}:${String(Math.abs(tm)%60).padStart(2,'0')}</span>`:''}<span class="chip">${esc(me?.name||'')}${me?.role?' · '+esc(RN(me.role).replace('Tim ','').replace(' layanan WASH','')):''}</span>`}
 setInterval(()=>{if(G.mode==='play'&&G.room?.timer_end)hud()},1000);
 const dq=[];function dialog(t,x,n){dq.push({t,x,n});if($('#dlg').hidden)nextDlg()}
 function nextDlg(){const d=dq.shift();if(!d){$('#dlg').hidden=true;return}$('#dlg-t').textContent=d.t;$('#dlg-x').innerHTML=d.x;$('#dlg-n').textContent=d.n||(dq.length?dq.length+' lagi':'');$('#dlg').hidden=false}
@@ -977,7 +998,7 @@ if(!$('#sheet').hidden)sheet(G.sheetTab,true)}
 $('#w-x').onclick=()=>{if(myRole())G.waitDismissed2=1;else G.waitDismissed=1;$('#wait').hidden=true};
 
 /* ---- interaksi A ---- */
-function interact(){if(!$('#dlg').hidden){nextDlg();return}if(!$('#sheet').hidden)return;
+function interact(){if(!$('#dlg').hidden){nextDlg();return}
 const z=zoneAt(G.me.x,G.me.y);if(!z){toast('Tidak ada tempat di dekat sini. Dekati bangunan atau area berlabel.');return}
 openSheet('lokasi',z.id)}
 function locHtml(zid){const z=ZONES.find(x=>x.id===zid),role=myRole(),me=meRow(),ph=phase(),play=G.room?.status==='play'&&role&&me?.approved;let h=`<h2>${esc(z.n)}</h2><p class="note">${esc(z.tip)}</p>`;
@@ -990,7 +1011,7 @@ if(zid==='posko')h+=`<div class="item"><span class="tag">Papan posko</span><h3>L
 return h}
 function decisionHtml(ph,j){const d=PHS()[ph].d[j],c=choiceOf(ph,j);let h=`<div class="item"><span class="tag r">Misi keputusan · tepat: energi +10</span><h3>${esc(d.q)}</h3>`;
 if(c){const o=d.o[c.choice],who=G.players.find(p=>p.id===c.player_id);h+=`<p>Diputuskan oleh <b>${esc(who?.name||'anggota tim')}</b>: ${esc(o.t)}</p><div class="fb"><b class="${{baik:'good',cukup:'warnc',kurang:'badc'}[o.s]}">Keputusan ${o.s}.</b> ${esc(o.f)}<div class="note">${esc(fxText(o.fx))}</div></div>`}
-else if(myTasks().length)h+=`<div class="fb" style="background:#fff0d0"><b>Terkunci.</b> Selesaikan dulu tugas wajib: ${esc(myTasks().map(e=>taskOf(e).X.l).join(', '))} (menu B › Misi).</div>`;
+else if(myTasks().length)h+=`<div class="fb" style="background:#fff0d0"><b>Terkunci.</b> Selesaikan dulu tugas wajib: ${esc(myTasks().map(e=>taskOf(e).X.l).join(', '))} (tab Misi di panel).</div>`;
 else h+=`<p class="note">Diskusikan dengan anggota tim yang sama perannya. Pilihan pertama yang dikirim berlaku untuk tim.</p>`+d.o.map((o,k)=>`<button class="opt" type="button" data-dec="${ph}-${j}" data-k="${k}"><b>${'ABCD'[k]}</b>${esc(o.t)}</button>`).join('');
 return h+'</div>'}
 
@@ -1021,7 +1042,7 @@ else if(tab==='status')h=statusHtml(true)+(isK()?'<h3 style="margin:16px 0 6px">
 else if(tab==='peran'){const r=R(role);if(!r)h='<p>Kamu belum mendapat peran.</p>';else{const mates=G.players.filter(p=>p.role===role&&p.id!==G.auth.id);const my=G.events.filter(e=>e.player_id===G.auth.id).reduce((a,e)=>a+pts(e),0);
 h=`<span class="tag ${r.g==='wash'?'r':'b'}">${esc(GROUPS[r.g].n)}</span><h2>${esc(r.n)}</h2><div class="item"><b>Tugas/mandat</b><p>${esc(r.t)}</p><b>${r.g==='wash'?'Indikator kunci':'Kepentingan dalam latihan'}</b><p>${esc(r.k)}</p></div>
 <p>Rekan seperan: ${mates.length?mates.map(p=>esc(p.name)).join(', '):'tidak ada'}</p><p>Poin kamu: <b>${my}</b> · Energi: <b>${me?.energy??100}</b></p>
-<div class="item"><b>Cara bermain</b><p class="note">Gerak dengan tombol arah. Tanda seru kuning di atas tempat berarti ada misi untukmu. Dekati lalu tekan A. Tombol B membuka menu: Misi, HT, Status, Peran. Jalur komunikasi: lewat HT, kirim ke rekan tim WASH, atau ke Posko utama untuk semua urusan dengan pemerintah, donor, media dan mitra. Permintaan dukungan juga diajukan ke Posko.</p></div>`}}
+<div class="item"><b>Cara bermain</b><p class="note">Gerak dengan tombol arah. Tanda seru kuning di atas tempat berarti ada misi untukmu. Dekati lalu tekan A. Panel di bawah peta (di laptop: di kanan peta) berisi Misi, Pesan &amp; HT, Status, dan Peran. Tombol B berpindah antara Misi dan Pesan &amp; HT. Jalur komunikasi: lewat HT, kirim ke rekan tim WASH, atau ke Posko utama untuk semua urusan dengan pemerintah, donor, media dan mitra. Permintaan dukungan juga diajukan ke Posko.</p></div>`}}
 b.innerHTML=h;if(refresh)b.scrollTop=keep}
 function statusHtml(){const s=S(),lpd=Math.min(s.prod,s.dist)/s.pop,ratio=s.lat?s.pop/s.lat:Infinity,lt=phase()<3?50:20,cls=(v,g,w)=>v>=g?'good':v>=w?'warnc':'badc';
 const row=(n,v,pct,c,sub)=>`<div class="ind"><span>${n}${sub?`<br><span class="note">${sub}</span>`:''}</span><span class="v ${c}">${v}</span>${pct!=null?`<div class="bar"><i class="${c}" style="width:${clamp(pct,0,100)}%"></i></div>`:''}</div>`;
@@ -1057,13 +1078,13 @@ if(t.dataset.rep){const id=+t.dataset.rep,ok=t.dataset.ok==='1',v=($('#rp-'+id)?
 if(t.id==='rest'){t.disabled=true;if(await act('rest',{}))toast('Energi pulih +50');sheet(G.sheetTab,true)}});
 $('#stabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)sheet(b.dataset.s)});
 $('#sclose').onclick=()=>{$('#sheet').hidden=true;msgbar()};
-$('#bA').onclick=interact;$('#bB').onclick=()=>{if(!$('#sheet').hidden){$('#sheet').hidden=true;return}if(!$('#dlg').hidden){nextDlg();return}openSheet('misi')};
+$('#bA').onclick=interact;$('#bB').onclick=()=>{if(!$('#dlg').hidden){nextDlg();return}openSheet(G.sheetTab==='misi'?'ht':'misi')};
 document.querySelectorAll('#pad button').forEach(b=>{const on=e=>{e.preventDefault();padDir=b.dataset.dir},off=e=>{e.preventDefault();if(padDir===b.dataset.dir)padDir=null};
 b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointerleave',off);b.addEventListener('pointercancel',off)});
 window.addEventListener('keydown',e=>{if(G.mode!=='play'||/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))return;const k=e.key.length===1?e.key.toLowerCase():e.key;keys[k]=true;if(k===' '||k==='Enter'){e.preventDefault();interact()}if(k==='b'||k==='Escape'){$('#bB').click()}if(k.startsWith('Arrow'))e.preventDefault()});
 window.addEventListener('keyup',e=>{const k=e.key.length===1?e.key.toLowerCase():e.key;keys[k]=false});
 
-async function enterPlay(){G.mode='play';G.code=G.auth.code;$('#home').hidden=true;$('#play').hidden=false;const pos=LS.get('ttx_pos_'+G.code);if(pos)Object.assign(G.me,pos);
+async function enterPlay(){G.mode='play';G.code=G.auth.code;$('#home').hidden=true;$('#play').hidden=false;openSheet(G.sheetTab&&G.sheetTab!=='lokasi'?G.sheetTab:'misi');const pos=LS.get('ttx_pos_'+G.code);if(pos)Object.assign(G.me,pos);
 G.seenKey=LS.get('ttx_seen_'+G.code)||'';G.lastRead=LS.get('ttx_read_'+G.code)||0;await loadAll(true);G.lastToast=G.lastId;subscribe();onData()}
 
 /* ============ FASILITATOR ============ */
@@ -1140,9 +1161,9 @@ const used={};G.players.forEach(p=>{if(p.role)used[p.role]=(used[p.role]||0)+1})
 const un=G.players.filter(p=>!p.role),byOrg={};un.forEach(p=>{(byOrg[p.org||'-']=byOrg[p.org||'-']||[]).push(p)});const mixed=[];const lists=Object.values(byOrg);while(lists.some(l=>l.length))lists.forEach(l=>{if(l.length)mixed.push(l.shift())});
 for(const p of mixed){await gm('assign',{id:p.id,role:pick(),approved:true})}await loadAll(false);gmRender(true)}
 else if(t.id==='allow'){t.disabled=true;await loadAll(false);for(const p of G.players.filter(p=>p.role&&!p.approved))await gm('assign',{id:p.id,role:p.role,approved:true});await loadAll(false);gmRender(true)}
-else if(t.id==='start'){await gm('phase',{phase:0,delta:{},text:'Latihan dimulai: Fase 1'});if(G.tset.auto)await gm('timer',{minutes:G.tset.ph[0]});await loadAll(false);gmRender(true)}
+else if(t.id==='start'){await gm('phase',{phase:0,delta:limDelta(),text:'Latihan dimulai: Fase 1'});if(G.tset.auto)await gm('timer',{minutes:G.tset.ph[0]});await loadAll(false);gmRender(true)}
 else if(t.id==='next'){if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Klik lagi untuk konfirmasi';return}const i=r.phase,nc=Math.round(s.pop*risk(s,i)*0.0006*DUR[i]),d={cases:nc,frc:-3,hyg:-3};
-if(i<5){if(PHS()[i+1].grow)d.pop=Math.round(s.pop*(PHS()[i+1].grow-1));G.forceNext=false;await gm('phase',{phase:i+1,delta:d,text:`Fase ${i+1} berakhir: +${nc} kasus diare baru. Fase ${i+2} dimulai.`});if(G.tset.auto)await gm('timer',{minutes:G.tset.ph[i+1]})}
+if(i<5){if(PHS()[i+1].grow)d.pop=Math.round(s.pop*(PHS()[i+1].grow-1));G.forceNext=false;Object.assign(d,limDelta());await gm('phase',{phase:i+1,delta:d,text:`Fase ${i+1} berakhir: +${nc} kasus diare baru. Fase ${i+2} dimulai.`});if(G.tset.auto)await gm('timer',{minutes:G.tset.ph[i+1]})}
 else{await gm('adjust',{delta:d,text:`Fase 6 berakhir: +${nc} kasus diare baru.`});await gm('status',{status:'end'});await gm('timer',{})}await loadAll(false);gmRender(true)}
 else if(t.id==='reset'){if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Klik lagi: semua keputusan dan log dihapus';return}await gm('reset',{state:initState(s.pop0||s.pop,s.b0||1000,s.mode)});await loadAll(true);gmRender(true)}
 else if(t.dataset.say){const ph=r.phase,k=+t.dataset.k,m=PHS()[ph].msg[k];const tk=TASKX()['p'+ph+'-'+k];await gm('say',{role:m[0],target:'semua',text:m[1],dkey:'p-'+m[0]+'-'+ph+'-'+k+(tk?'|'+tk:''),delta:{}});await loadAll(false);gmRender(true)}
@@ -1206,11 +1227,13 @@ G.fx=[];G.fxSeen=Infinity;G.liveOpt={bubble:1,link:1,impact:1};
 /* ============ TIMER FASE & TIMER INJECT ============ */
 const TDEF={ph:[12,9,9,9,10,9],inj:3,task:6,posko:2,auto:1},TSET_KEY='ttx-timerset';
 G.tset=(()=>{try{const v=JSON.parse(localStorage.getItem(TSET_KEY)||'{}');return Object.assign({},TDEF,v,{ph:(Array.isArray(v.ph)&&v.ph.length===6)?v.ph:TDEF.ph.slice()})}catch(e){return Object.assign({},TDEF,{ph:TDEF.ph.slice()})}})();
+const lims=()=>{if(G.mode==='gm')return G.tset;const s=S()||{};return{inj:s.tinj||TDEF.inj,task:s.ttask||TDEF.task,posko:s.tposko||TDEF.posko}};
+const limDelta=()=>{const s=S()||{};return{tinj:G.tset.inj-(s.tinj||0),ttask:G.tset.task-(s.ttask||0),tposko:G.tset.posko-(s.tposko||0)}};
 const saveTset=()=>{try{localStorage.setItem(TSET_KEY,JSON.stringify(G.tset))}catch(e){}};
 const mmss=t=>{const a=Math.abs(Math.round(t/1000));return(t<0?'−':'')+Math.floor(a/60)+':'+String(a%60).padStart(2,'0')};
 const tAt=x=>x&&x.created_at?new Date(x.created_at).getTime():0;
 const phaseStart=ph=>tAt(G.events.find(e=>e.kind==='gm'&&e.phase===ph));
-function injItems(){const r=G.room;if(!r||r.status!=='play')return[];const ph=r.phase,T=G.tset,out=[];
+function injItems(){const r=G.room;if(!r||r.status!=='play')return[];const ph=r.phase,T=lims(),out=[];
 for(const e of G.events){if(e.phase!==ph)continue;
 if(e.kind==='peran'&&/^[paf]-/.test(e.dkey||'')){const op=optsFor(e),tk=taskOf(e);if(!op&&!tk)continue;const c=op?injChoice(e):null,xd=tk?taskDone(e):null,done=(!op||!!c)&&(!tk||!!xd);
 const parts=[];if(op)parts.push({l:'Respon tim',ok:!!c});if(tk)parts.push({l:tk.X.l+' · '+(SHORT[tk.who]||RN(tk.who)),ok:!!xd});
