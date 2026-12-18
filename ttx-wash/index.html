@@ -56,6 +56,12 @@ textarea{min-height:80px}
 .tabs button[aria-current=true]{background:linear-gradient(180deg,#2c4f80,#1b3256);color:#fff}
 /* play */
 #play{background:var(--navy)}
+.hudrow{display:flex;align-items:stretch;background:linear-gradient(180deg,#1b2d4b,#24406a);border-bottom:2px solid var(--gold);box-shadow:0 3px 10px rgba(0,0,0,.3);position:relative;z-index:2}
+.hudrow .hud{flex:1;min-width:0;border-bottom:0;box-shadow:none;background:none}
+.homebtn{flex:none;margin:calc(5px + env(safe-area-inset-top)) 0 5px 6px;width:38px;border-radius:12px;border:2px solid var(--gold);background:#2c4f80;color:#fff;font:800 20px/1 "Baloo 2",sans-serif;cursor:pointer}
+.homebtn:active{transform:scale(.94)}
+.gmexit{margin-left:auto;gap:8px}.gmexit .ghost{color:#fff;border-color:rgba(243,210,122,.8);background:transparent}
+.roommenu .btn{width:100%;margin-top:8px;justify-content:center}
 .hud{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px;align-items:center;padding:calc(7px + env(safe-area-inset-top)) 8px 7px;background:linear-gradient(180deg,#1b2d4b,#24406a);color:#fff;font-family:"Baloo 2",sans-serif;font-weight:700;font-size:14px;border-bottom:2px solid var(--gold);box-shadow:0 3px 10px rgba(0,0,0,.3);position:relative;z-index:2}
 .hud .chip{flex:none;background:rgba(255,255,255,.1);border:1px solid rgba(243,210,122,.45);border-radius:999px;padding:2px 10px;white-space:nowrap}
 .hud .en{display:inline-block;width:58px;height:9px;background:rgba(0,0,0,.4);border-radius:5px;vertical-align:middle;overflow:hidden;margin-left:5px}
@@ -217,7 +223,7 @@ th{font-size:13px;color:var(--mute)}
 
 <!-- PLAY -->
 <section id="play" class="screen" hidden>
-<div class="hud" id="hud"></div>
+<div class="hudrow"><button class="homebtn" id="p-home" type="button" aria-label="Menu ruang: beranda atau keluar">⌂</button><div class="hud" id="hud"></div></div>
 <div class="playwrap"><div class="stage" id="stage">
 <canvas id="cv"></canvas>
 <div class="hint" id="hint" hidden></div>
@@ -245,6 +251,7 @@ th{font-size:13px;color:var(--mute)}
 <div><div class="note" style="color:#f3dcb5">Kode ruang</div><div class="code" id="gm-code">-----</div></div>
 <div style="flex:1;min-width:14em"><h2 id="gm-title" style="font-size:24px">Latihan</h2><div id="gm-sub" style="color:#f3dcb5;font-size:14px"></div></div>
 <div class="qr" id="gm-qr"></div>
+<div class="btns gmexit"><button class="btn ghost sm" id="gm-home" type="button">⌂ Beranda</button><button class="btn sm" id="gm-leave" type="button">Keluar ruang</button></div>
 </div>
 <nav id="gmnav"><button data-g="peta" type="button">Peta langsung</button><button data-g="peran" type="button">Inject peran</button><button data-g="pemain" type="button">Pemain</button><button data-g="kendali" type="button">Kendali fase</button><button data-g="log" type="button">Log &amp; penilaian</button><button data-g="debrief" type="button">Debrief</button></nav>
 <div class="gmnote" id="gmnote" hidden></div>
@@ -781,7 +788,8 @@ G.loadErr=r.error?.message||p.error?.message||ev.error?.message||(r.data?null:'R
 if(ev.data){if(full){G.events=ev.data;G.events.forEach(markNpc)}else ev.data.forEach(addEvent);G.lastId=G.events.reduce((m,e)=>Math.max(m,e.id),0)}
 G.dirty=true;onData()}
 function addEvent(e){const i=G.events.findIndex(x=>x.id===e.id);if(i>=0)G.events[i]=e;else{G.events.push(e);markNpc(e);G.lastId=Math.max(G.lastId,e.id);if(G.mode==='gm'&&e.id>G.fxSeen)spawnFx(e)}}
-function subscribe(){const c=G.code;if(!sb)return;
+function unsubscribe(){try{if(G.chan)sb.removeChannel(G.chan);if(G.pchan)sb.removeChannel(G.pchan)}catch(e){}G.chan=G.pchan=null;if(G.pollT){clearInterval(G.pollT);G.pollT=null}}
+function subscribe(){const c=G.code;if(!sb)return;unsubscribe();
 G.chan=sb.channel('db-'+c)
 .on('postgres_changes',{event:'*',schema:'public',table:'ttx_rooms',filter:'code=eq.'+c},p=>{const prev=G.room;if(p.new&&p.new.code){G.room=p.new;if(prev&&prev.status!=='lobby'&&p.new.status==='lobby')loadAll(true)}G.dirty=true;onData()})
 .on('postgres_changes',{event:'*',schema:'public',table:'ttx_players',filter:'room=eq.'+c},p=>{if(p.eventType==='DELETE'){loadAll(false);return}const i=G.players.findIndex(x=>x.id===p.new.id);if(i>=0)G.players[i]=p.new;else G.players.push(p.new);G.dirty=true;onData()})
@@ -789,7 +797,7 @@ G.chan=sb.channel('db-'+c)
 .on('postgres_changes',{event:'*',schema:'public',table:'ttx_choices',filter:'room=eq.'+c},p=>{if(p.new&&p.new.dkey){G.choices=G.choices.filter(x=>!(x.phase===p.new.phase&&x.dkey===p.new.dkey));G.choices.push(p.new)}G.dirty=true;onData()})
 .subscribe();
 G.pchan=sb.channel('pos-'+c,{config:{broadcast:{self:false}}}).on('broadcast',{event:'p'},({payload})=>{if(!payload||!payload.i)return;const o=G.pos[payload.i]||{x:payload.x,y:payload.y};o.tx=payload.x;o.ty=payload.y;o.d=payload.d;o.t=performance.now();o.mv=payload.m;G.pos[payload.i]=o}).subscribe();
-setInterval(()=>loadAll(false),8000)}
+G.pollT=setInterval(()=>{if(G.mode)loadAll(false)},8000)}
 
 /* ============ PETA ============ */
 const MW=32,MH=22,TS=16;
@@ -980,7 +988,7 @@ function alertBox(m){const el=$('#j-msg')&&!$('#home').hidden?$('#j-msg'):null;i
 function relevant(e){const role=myRole();if(['inject','kejutan','gm'].includes(e.kind))return true;if(e.kind==='peran')return e.target===role||e.target==='semua';if(e.kind==='keputusan')return /^x\d+$/.test(e.dkey||'')&&e.target==='semua'&&e.player_id!==G.auth?.id;
 return['pesan','aksi','minta','jawab'].includes(e.kind)&&e.player_id!==G.auth?.id&&(e.target===role||(e.target==='semua'&&e.kind!=='jawab'))}
 function onData(){applyMode();if(G.mode==='play')onPlayData();else if(G.mode==='gm')gmRender()}
-function onPlayData(){const me=meRow();if(G.players.length&&!me&&G.auth){LS.del('ttx_me');G.mode=null;$('#play').hidden=true;$('#home').hidden=false;$('#j-msg').textContent='Kamu dikeluarkan dari ruang oleh fasilitator.';return}
+function onPlayData(){const me=meRow();if(G.players.length&&!me&&G.auth){unsubscribe();LS.del('ttx_me');G.mode=null;$('#play').hidden=true;$('#home').hidden=false;$('#j-msg').textContent='Kamu dikeluarkan dari ruang oleh fasilitator.';return}
 const r=G.room;if(!r)return;const role=me?.role;
 const w=$('#wait');if(r.status==='end'){w.hidden=false;const my=G.events.filter(e=>e.player_id===G.auth.id).reduce((a,e)=>a+pts(e),0),sc=scores(S());$('#w-t').textContent='Latihan selesai';$('#w-p').innerHTML=`Poin kamu: <b>${my}</b>. Skor tim: <b>${Math.round(sc.tot)}</b>/100. Ikuti debrief bersama fasilitator.`;$('#w-x').hidden=true}
 else if(!me?.approved||!role){if(!G.waitDismissed){w.hidden=false;$('#w-t').textContent='Menunggu peran';$('#w-p').textContent='Fasilitator akan memberi kamu peran dan izin bermain. Sambil menunggu, kamu boleh jalan-jalan di desa.';$('#w-x').hidden=false}}
@@ -1042,7 +1050,7 @@ else if(tab==='status')h=statusHtml(true)+(isK()?'<h3 style="margin:16px 0 6px">
 else if(tab==='peran'){const r=R(role);if(!r)h='<p>Kamu belum mendapat peran.</p>';else{const mates=G.players.filter(p=>p.role===role&&p.id!==G.auth.id);const my=G.events.filter(e=>e.player_id===G.auth.id).reduce((a,e)=>a+pts(e),0);
 h=`<span class="tag ${r.g==='wash'?'r':'b'}">${esc(GROUPS[r.g].n)}</span><h2>${esc(r.n)}</h2><div class="item"><b>Tugas/mandat</b><p>${esc(r.t)}</p><b>${r.g==='wash'?'Indikator kunci':'Kepentingan dalam latihan'}</b><p>${esc(r.k)}</p></div>
 <p>Rekan seperan: ${mates.length?mates.map(p=>esc(p.name)).join(', '):'tidak ada'}</p><p>Poin kamu: <b>${my}</b> · Energi: <b>${me?.energy??100}</b></p>
-<div class="item"><b>Cara bermain</b><p class="note">Gerak dengan tombol arah. Tanda seru kuning di atas tempat berarti ada misi untukmu. Dekati lalu tekan A. Panel di bawah peta (di laptop: di kanan peta) berisi Misi, Pesan &amp; HT, Status, dan Peran. Tombol B berpindah antara Misi dan Pesan &amp; HT. Jalur komunikasi: lewat HT, kirim ke rekan tim WASH, atau ke Posko utama untuk semua urusan dengan pemerintah, donor, media dan mitra. Permintaan dukungan juga diajukan ke Posko.</p></div>`}}
+<div class="item"><b>Cara bermain</b><p class="note">Gerak dengan tombol arah. Tanda seru kuning di atas tempat berarti ada misi untukmu. Dekati lalu tekan A. Panel di bawah peta (di laptop: di kanan peta) berisi Misi, Pesan &amp; HT, Status, dan Peran. Tombol B berpindah antara Misi dan Pesan &amp; HT. Jalur komunikasi: lewat HT, kirim ke rekan tim WASH, atau ke Posko utama untuk semua urusan dengan pemerintah, donor, media dan mitra. Permintaan dukungan juga diajukan ke Posko.</p></div>`}h+=`<div class="item">${ROOMMENU()}</div>`}
 b.innerHTML=h;if(refresh)b.scrollTop=keep}
 function statusHtml(){const s=S(),lpd=Math.min(s.prod,s.dist)/s.pop,ratio=s.lat?s.pop/s.lat:Infinity,lt=phase()<3?50:20,cls=(v,g,w)=>v>=g?'good':v>=w?'warnc':'badc';
 const row=(n,v,pct,c,sub)=>`<div class="ind"><span>${n}${sub?`<br><span class="note">${sub}</span>`:''}</span><span class="v ${c}">${v}</span>${pct!=null?`<div class="bar"><i class="${c}" style="width:${clamp(pct,0,100)}%"></i></div>`:''}</div>`;
@@ -1086,6 +1094,25 @@ window.addEventListener('keyup',e=>{const k=e.key.length===1?e.key.toLowerCase()
 
 async function enterPlay(){G.mode='play';G.code=G.auth.code;$('#home').hidden=true;$('#play').hidden=false;openSheet(G.sheetTab&&G.sheetTab!=='lokasi'?G.sheetTab:'misi');const pos=LS.get('ttx_pos_'+G.code);if(pos)Object.assign(G.me,pos);
 G.seenKey=LS.get('ttx_seen_'+G.code)||'';G.lastRead=LS.get('ttx_read_'+G.code)||0;await loadAll(true);G.lastToast=G.lastId;subscribe();onData()}
+
+/* ============ BERANDA & KELUAR RUANG ============ */
+const ROOMMENU=()=>`<div class="roommenu"><p>Ruang <b>${esc(G.code||'')}</b>${G.mode==='play'&&meRow()?' · '+esc(meRow().name):''}</p>
+<button class="btn" data-home="back" type="button">⌂ Kembali ke beranda</button><p class="note" style="margin:4px 0 0">Sesi tetap tersimpan di perangkat ini. Kamu bisa melanjutkan dari beranda dengan tombol Lanjutkan.</p>
+<button class="btn red" data-home="leave" type="button">Keluar dari ruang pelatihan</button><p class="note" style="margin:4px 0 0">Sesi di perangkat ini dihapus dan kamu kembali ke beranda. ${G.mode==='play'?'Untuk ikut lagi, masuk dengan kode ruang yang sama; fasilitator perlu memberi peran lagi.':'Ruang dan datanya tetap ada; fasilitator lain tidak terpengaruh.'}</p></div>`;
+function goHome(leave){if(leave&&!confirm(G.mode==='gm'?'Keluar dari ruang '+G.code+'? Ruang tetap berjalan, tetapi perangkat ini tidak lagi mengingatnya.':'Keluar dari ruang '+G.code+'? Sesi kamu di perangkat ini akan dihapus.'))return;
+const was=G.mode,code=G.code;unsubscribe();
+if(was==='play'&&G.auth&&!leave){LS.set('ttx_pos_'+code,{x:G.me.x,y:G.me.y})}
+if(leave){if(was==='play'){LS.del('ttx_me');LS.del('ttx_pos_'+code)}else LS.del('ttx_gm')}
+try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}
+G.mode=null;G.auth=null;G.code=null;G.room=null;G.players=[];G.events=[];G.choices=[];G.lastId=0;G.fx=[];G.fxSeen=Infinity;G.npcOn={};G.sheetTab='misi';
+for(const k of Object.keys(G.pos))if(k!=='posko-door')delete G.pos[k];
+dq.length=0;$('#dlg').hidden=true;$('#wait').hidden=true;$('#msgbar').hidden=true;
+$('#play').hidden=true;$('#gm').hidden=true;$('#home').hidden=false;
+$(was==='gm'?'#t-gm':'#t-join').click();homeResume();
+const msg=leave?'Kamu sudah keluar dari ruang '+code+'.':'Kamu kembali ke beranda. Ruang '+code+' masih tersimpan.';if(was==='gm')$('#g-msg').textContent=msg;else $('#j-msg').textContent=msg;window.scrollTo(0,0)}
+$('#p-home').onclick=()=>{dq.length=0;dialog('Menu ruang',ROOMMENU(),' ')};
+$('#gm-home').onclick=()=>goHome(false);$('#gm-leave').onclick=()=>goHome(true);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-home]');if(!b)return;e.stopPropagation();goHome(b.dataset.home==='leave')},true);
 
 /* ============ FASILITATOR ============ */
 async function enterGM(){G.mode='gm';G.code=G.auth.code;$('#home').hidden=true;$('#gm').hidden=false;G.fxSeen=Infinity;await loadAll(true);G.fxSeen=G.lastId;subscribe();gmTab(myRoles().length?'peran':'peta')}
@@ -1332,9 +1359,11 @@ const q=new URLSearchParams(location.search),rc=(q.get('r')||'').toUpperCase();i
 if(!sb){$('#j-msg').textContent='Tidak bisa memuat pustaka Supabase. Periksa koneksi internet.';return}
 const me=LS.get('ttx_me'),gmA=LS.get('ttx_gm');
 if(q.has('gm')&&gmA){G.auth=gmA;enterGM();return}
+G.rc=rc;homeResume()}
+function homeResume(){const me=LS.get('ttx_me'),gmA=LS.get('ttx_gm'),rc=G.rc||'';$('#j-resume').innerHTML='';const gb=$('#gmres-box');if(gb)gb.remove();
 if(me&&(!rc||rc===me.code)){$('#j-resume').innerHTML=`Kamu pernah bergabung di ruang <b>${esc(me.code)}</b>. <button class="btn sm" id="resume" type="button">Lanjutkan</button> <button class="btn ghost sm" id="forget" type="button">Gabung sebagai orang baru</button>`;
 $('#resume').onclick=()=>{G.auth=me;enterPlay()};$('#forget').onclick=()=>{LS.del('ttx_me');$('#j-resume').textContent=''}}
-if(gmA&&!rc){$('#f-gm').insertAdjacentHTML('afterbegin',`<p class="note" style="margin-top:10px">Ruang fasilitator terakhir: <b>${esc(gmA.code)}</b> <button class="btn sm" id="gmres" type="button">Buka lagi</button></p>`);$('#gmres').onclick=()=>{G.auth=gmA;enterGM()}}}
+if(gmA&&!rc){$('#f-gm').insertAdjacentHTML('afterbegin',`<p class="note" id="gmres-box" style="margin-top:10px">Ruang fasilitator terakhir: <b>${esc(gmA.code)}</b> <button class="btn sm" id="gmres" type="button">Buka lagi</button></p>`);$('#gmres').onclick=()=>{G.auth=gmA;enterGM()}}}
 window.addEventListener('hashchange',()=>{if(/^#f=/.test(location.hash))location.reload()});
 boot();
 }
