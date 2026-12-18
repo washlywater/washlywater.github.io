@@ -56,6 +56,9 @@ textarea{min-height:80px}
 .tabs button[aria-current=true]{background:linear-gradient(180deg,#2c4f80,#1b3256);color:#fff}
 /* play */
 #play{background:var(--navy)}
+.endov{position:fixed;inset:0;z-index:80;background:rgba(14,24,42,.78);display:flex;align-items:center;justify-content:center;padding:16px}
+.endov[hidden]{display:none}.endov .frame{max-width:440px;width:100%;text-align:center;padding:22px 20px}
+.endcd{margin:14px 0 6px;display:flex;flex-direction:column;align-items:center}.endcd b{font:800 54px/1 "Baloo 2",sans-serif;color:#c8102e}.endcd span{font-size:14px;color:#6b5a3a}
 .hudrow{display:flex;align-items:stretch;background:linear-gradient(180deg,#1b2d4b,#24406a);border-bottom:2px solid var(--gold);box-shadow:0 3px 10px rgba(0,0,0,.3);position:relative;z-index:2}
 .hudrow .hud{flex:1;min-width:0;border-bottom:0;box-shadow:none;background:none}
 .homebtn{flex:none;margin:calc(5px + env(safe-area-inset-top)) 0 5px 6px;width:38px;border-radius:12px;border:2px solid var(--gold);background:#2c4f80;color:#fff;font:800 20px/1 "Baloo 2",sans-serif;cursor:pointer}
@@ -243,6 +246,7 @@ th{font-size:13px;color:var(--mute)}
 <div class="body scrollable" id="sbody"></div>
 </div>
 </div>
+<div class="endov" id="endov" hidden><div class="frame"><h2 id="end-t">Pelatihan selesai</h2><p id="end-p"></p><p class="note" id="end-x" style="margin:0"></p><div class="endcd"><b id="end-cd">60</b><span>detik lagi kamu keluar otomatis dari ruang</span></div><p class="btns" style="justify-content:center"><button class="btn red" id="end-go" type="button">Keluar sekarang</button></p></div></div>
 </section>
 
 <!-- GM -->
@@ -988,7 +992,7 @@ function alertBox(m){const el=$('#j-msg')&&!$('#home').hidden?$('#j-msg'):null;i
 function relevant(e){const role=myRole();if(['inject','kejutan','gm'].includes(e.kind))return true;if(e.kind==='peran')return e.target===role||e.target==='semua';if(e.kind==='keputusan')return /^x\d+$/.test(e.dkey||'')&&e.target==='semua'&&e.player_id!==G.auth?.id;
 return['pesan','aksi','minta','jawab'].includes(e.kind)&&e.player_id!==G.auth?.id&&(e.target===role||(e.target==='semua'&&e.kind!=='jawab'))}
 function onData(){applyMode();if(G.mode==='play')onPlayData();else if(G.mode==='gm')gmRender()}
-function onPlayData(){const me=meRow();if(G.players.length&&!me&&G.auth){unsubscribe();LS.del('ttx_me');G.mode=null;$('#play').hidden=true;$('#home').hidden=false;$('#j-msg').textContent='Kamu dikeluarkan dari ruang oleh fasilitator.';return}
+function onPlayData(){checkEnd();if(G.mode!=='play')return;const me=meRow();if(G.players.length&&!me&&G.auth){unsubscribe();LS.del('ttx_me');G.mode=null;$('#play').hidden=true;$('#home').hidden=false;$('#j-msg').textContent='Kamu dikeluarkan dari ruang oleh fasilitator.';return}
 const r=G.room;if(!r)return;const role=me?.role;
 const w=$('#wait');if(r.status==='end'){w.hidden=false;const my=G.events.filter(e=>e.player_id===G.auth.id).reduce((a,e)=>a+pts(e),0),sc=scores(S());$('#w-t').textContent='Latihan selesai';$('#w-p').innerHTML=`Poin kamu: <b>${my}</b>. Skor tim: <b>${Math.round(sc.tot)}</b>/100. Ikuti debrief bersama fasilitator.`;$('#w-x').hidden=true}
 else if(!me?.approved||!role){if(!G.waitDismissed){w.hidden=false;$('#w-t').textContent='Menunggu peran';$('#w-p').textContent='Fasilitator akan memberi kamu peran dan izin bermain. Sambil menunggu, kamu boleh jalan-jalan di desa.';$('#w-x').hidden=false}}
@@ -1092,24 +1096,40 @@ b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEv
 window.addEventListener('keydown',e=>{if(G.mode!=='play'||/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))return;const k=e.key.length===1?e.key.toLowerCase():e.key;keys[k]=true;if(k===' '||k==='Enter'){e.preventDefault();interact()}if(k==='b'||k==='Escape'){$('#bB').click()}if(k.startsWith('Arrow'))e.preventDefault()});
 window.addEventListener('keyup',e=>{const k=e.key.length===1?e.key.toLowerCase():e.key;keys[k]=false});
 
-async function enterPlay(){G.mode='play';G.code=G.auth.code;$('#home').hidden=true;$('#play').hidden=false;openSheet(G.sheetTab&&G.sheetTab!=='lokasi'?G.sheetTab:'misi');const pos=LS.get('ttx_pos_'+G.code);if(pos)Object.assign(G.me,pos);
-G.seenKey=LS.get('ttx_seen_'+G.code)||'';G.lastRead=LS.get('ttx_read_'+G.code)||0;await loadAll(true);G.lastToast=G.lastId;subscribe();onData()}
+async function enterPlay(){G.endAt=0;G.liveSeen=false;G.mode='play';G.code=G.auth.code;$('#home').hidden=true;$('#play').hidden=false;openSheet(G.sheetTab&&G.sheetTab!=='lokasi'?G.sheetTab:'misi');const pos=LS.get('ttx_pos_'+G.code);if(pos)Object.assign(G.me,pos);
+G.seenKey=LS.get('ttx_seen_'+G.code)||'';G.lastRead=LS.get('ttx_read_'+G.code)||0;await loadAll(true);if(G.mode!=='play')return;G.lastToast=G.lastId;subscribe();onData()}
 
 /* ============ BERANDA & KELUAR RUANG ============ */
+const ROOM_TTL=24*3600e3,ENDWAIT=60e3;
+const roomExpAt=r=>r&&r.created_at?new Date(r.created_at).getTime()+ROOM_TTL:0;
+const roomExpired=r=>!!r&&roomExpAt(r)>0&&Date.now()>roomExpAt(r);
+const fmtDT=t=>{const d=new Date(t);return d.toLocaleDateString('id-ID',{day:'numeric',month:'short'})+' '+d.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})};
+function checkEnd(){const r=G.room;if(G.mode!=='play'||!r)return;const ended=r.status==='end',exp=roomExpired(r);
+if(!ended&&!exp){G.liveSeen=true;return}
+if(!G.endAt){$('#end-x').innerHTML='';G.endAt=G.liveSeen?Date.now()+ENDWAIT:Date.now();G.endWhy=ended?'end':'exp';const me=meRow();
+$('#end-t').textContent=ended?'Pelatihan selesai':'Ruang kedaluwarsa';
+$('#end-p').innerHTML=ended?`Terima kasih${me?', <b>'+esc(me.name)+'</b>':''}. Fasilitator telah mengakhiri pelatihan di ruang <b>${esc(G.code)}</b>. Ikuti debrief bersama fasilitator.`:`Ruang <b>${esc(G.code)}</b> sudah melewati batas berlaku 24 jam.`;
+$('#endov').hidden=false;dq.length=0;$('#dlg').hidden=true}
+G.liveSeen=true;endTick()}
+function endTick(){if(G.mode!=='play'||!G.endAt)return;if(!$('#wait').hidden&&G.endWhy==='end'){$('#end-x').innerHTML=$('#w-p').innerHTML;$('#wait').hidden=true}const left=G.endAt-Date.now();$('#end-cd').textContent=Math.max(0,Math.ceil(left/1000));if(left<=0)endExit()}
+function endExit(){const code=G.code,why=G.endWhy;goHome(true,{force:true,msg:why==='end'?'Pelatihan di ruang '+code+' telah diakhiri fasilitator. Kamu otomatis keluar dari ruang. Terima kasih!':'Ruang '+code+' sudah kedaluwarsa (berlaku 24 jam). Kamu otomatis keluar dari ruang.'})}
+setInterval(endTick,1000);
+$('#end-go').onclick=()=>endExit();
+
 const ROOMMENU=()=>`<div class="roommenu"><p>Ruang <b>${esc(G.code||'')}</b>${G.mode==='play'&&meRow()?' · '+esc(meRow().name):''}</p>
 <button class="btn" data-home="back" type="button">⌂ Kembali ke beranda</button><p class="note" style="margin:4px 0 0">Sesi tetap tersimpan di perangkat ini. Kamu bisa melanjutkan dari beranda dengan tombol Lanjutkan.</p>
 <button class="btn red" data-home="leave" type="button">Keluar dari ruang pelatihan</button><p class="note" style="margin:4px 0 0">Sesi di perangkat ini dihapus dan kamu kembali ke beranda. ${G.mode==='play'?'Untuk ikut lagi, masuk dengan kode ruang yang sama; fasilitator perlu memberi peran lagi.':'Ruang dan datanya tetap ada; fasilitator lain tidak terpengaruh.'}</p></div>`;
-function goHome(leave){if(leave&&!confirm(G.mode==='gm'?'Keluar dari ruang '+G.code+'? Ruang tetap berjalan, tetapi perangkat ini tidak lagi mengingatnya.':'Keluar dari ruang '+G.code+'? Sesi kamu di perangkat ini akan dihapus.'))return;
+function goHome(leave,opt){opt=opt||{};if(leave&&!opt.force&&!confirm(G.mode==='gm'?'Keluar dari ruang '+G.code+'? Ruang tetap berjalan, tetapi perangkat ini tidak lagi mengingatnya.':'Keluar dari ruang '+G.code+'? Sesi kamu di perangkat ini akan dihapus.'))return;
 const was=G.mode,code=G.code;unsubscribe();
 if(was==='play'&&G.auth&&!leave){LS.set('ttx_pos_'+code,{x:G.me.x,y:G.me.y})}
 if(leave){if(was==='play'){LS.del('ttx_me');LS.del('ttx_pos_'+code)}else LS.del('ttx_gm')}
 try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}
-G.mode=null;G.auth=null;G.code=null;G.room=null;G.players=[];G.events=[];G.choices=[];G.lastId=0;G.fx=[];G.fxSeen=Infinity;G.npcOn={};G.sheetTab='misi';
+G.endAt=0;G.liveSeen=false;$('#endov').hidden=true;G.mode=null;G.auth=null;G.code=null;G.room=null;G.players=[];G.events=[];G.choices=[];G.lastId=0;G.fx=[];G.fxSeen=Infinity;G.npcOn={};G.sheetTab='misi';
 for(const k of Object.keys(G.pos))if(k!=='posko-door')delete G.pos[k];
 dq.length=0;$('#dlg').hidden=true;$('#wait').hidden=true;$('#msgbar').hidden=true;
 $('#play').hidden=true;$('#gm').hidden=true;$('#home').hidden=false;
 $(was==='gm'?'#t-gm':'#t-join').click();homeResume();
-const msg=leave?'Kamu sudah keluar dari ruang '+code+'.':'Kamu kembali ke beranda. Ruang '+code+' masih tersimpan.';if(was==='gm')$('#g-msg').textContent=msg;else $('#j-msg').textContent=msg;window.scrollTo(0,0)}
+const msg=opt.msg?opt.msg:leave?'Kamu sudah keluar dari ruang '+code+'.':'Kamu kembali ke beranda. Ruang '+code+' masih tersimpan.';if(was==='gm')$('#g-msg').textContent=msg;else $('#j-msg').textContent=msg;window.scrollTo(0,0)}
 $('#p-home').onclick=()=>{dq.length=0;dialog('Menu ruang',ROOMMENU(),' ')};
 $('#gm-home').onclick=()=>goHome(false);$('#gm-leave').onclick=()=>goHome(true);
 document.addEventListener('click',e=>{const b=e.target.closest('[data-home]');if(!b)return;e.stopPropagation();goHome(b.dataset.home==='leave')},true);
@@ -1120,7 +1140,7 @@ function gm(action,payload){return rpc('ttx_gm',{p_code:G.code,p_secret:G.auth.s
 function gmTab(t){G.gmTab=t;document.querySelectorAll('#gmnav button').forEach(b=>b.setAttribute('aria-current',b.dataset.g===t));gmRender(true)}
 let gmPending=false;function gmRender(force){if(G.mode!=='gm')return;const main=$('#gmmain'),a=document.activeElement;if(!force&&a&&main.contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)){gmPending=true;return}gmPending=false;
 {const nb=document.querySelector('#gmnav [data-g="peran"]'),n=poskoPending();if(nb)nb.textContent='Inject peran'+(n?` (${n})`:'');const box=$('#gmnote');if(box){if(n){const op=G.events.filter(e=>toPosko(e)&&!answered(e)),last=op[op.length-1],m=parseMsg(last?.text),pl=G.players.find(p=>p.id===last?.player_id),urg=op.filter(e=>parseMsg(e.text).urg).length;box.innerHTML=`<span><b>${n} pesan/permintaan menunggu jawaban Posko${urg?` · ${urg} SEGERA`:''}</b> · Terbaru dari ${esc(pl?.name||'')} (${esc(RN(last?.role))}): ${esc(m.body.slice(0,120))}</span><button class="btn red sm" type="button" id="gn-open">Buka Kotak masuk Posko</button>`;box.hidden=false;if(n>(G.lastPend||0))chirp()}else box.hidden=true;G.lastPend=n}}if(!force&&G.gmTab==='peta'&&$('#gmcv')&&G.room){liveUpdate();return}const r=G.room;if(!r){main.innerHTML=`<div class="panel"><h2>Memuat ruang ${esc(G.code||'')}…</h2><p>${G.loadErr?'Gagal memuat data: '+esc(G.loadErr):'Mohon tunggu sebentar.'}</p><p class="btns"><button class="btn sm" type="button" onclick="location.reload()">Muat ulang</button></p></div>`;return}const h=HAZ[r.hazard]||HAZ.gempa;$('#gm-code').textContent=r.code;$('#gm-title').textContent=r.title;
-const url=location.origin+location.pathname+'?r='+r.code;$('#gm-sub').innerHTML=`${isK()?'<b>Klaster WASH multi-organisasi</b> · ':'Internal PMI · '}${esc(h.name)} · ${esc(h.kab)} (fiktif) · ${r.status==='lobby'?'Lobi':r.status==='end'?'Selesai':'Fase '+(r.phase+1)} · Link gabung: <b>${esc(url)}</b><br>Fasilitator lain cukup memilih "Saya fasilitator" lalu memasukkan kode ruang ini.<div class="btns" style="margin-top:6px"><button class="btn ghost sm" id="cofac" type="button">Salin link fasilitator pemeran</button><button class="btn ghost sm" id="qrtog" type="button">${G.qrFac?'Tampilkan QR peserta':'Tampilkan QR fasilitator'}</button><span id="cofmsg"></span></div>`;
+const url=location.origin+location.pathname+'?r='+r.code;$('#gm-sub').innerHTML=`${isK()?'<b>Klaster WASH multi-organisasi</b> · ':'Internal PMI · '}${esc(h.name)} · ${esc(h.kab)} (fiktif) · ${roomExpired(r)?'<b style="color:#ff8a7d">Kedaluwarsa</b>':r.status==='lobby'?'Lobi':r.status==='end'?'Selesai':'Fase '+(r.phase+1)} · Berlaku s.d. ${fmtDT(roomExpAt(r))} · Link gabung: <b>${esc(url)}</b><br>Fasilitator lain cukup memilih "Saya fasilitator" lalu memasukkan kode ruang ini.<div class="btns" style="margin-top:6px"><button class="btn ghost sm" id="cofac" type="button">Salin link fasilitator pemeran</button><button class="btn ghost sm" id="qrtog" type="button">${G.qrFac?'Tampilkan QR peserta':'Tampilkan QR fasilitator'}</button><span id="cofmsg"></span></div>`;
 const qurl=G.qrFac?facUrl():url;if($('#gm-qr').dataset.done!==qurl&&window.qrcode){try{const q=qrcode(0,'M');q.addData(qurl);q.make();$('#gm-qr').innerHTML=q.createSvgTag({cellSize:3,margin:2,scalable:true});$('#gm-qr').dataset.done=qurl;$('#gm-qr').style.outline=G.qrFac?'4px solid #b5179e':''}catch(e){}}
 const st=main.scrollTop;let h2='<p id="gm-alert" class="badc" style="font-weight:800;min-height:1em"></p>';const t=G.gmTab;
 if(t==='pemain')h2+=gmPlayers();else if(t==='kendali')h2+=gmControl();else if(t==='peta')h2+=liveHtml();
@@ -1138,7 +1158,7 @@ function gmControl(){const r=G.room,ph=r.phase,p=PHS()[ph],s=S();const present=n
 let h=`<div class="cols"><div><div class="panel"><h2>${r.status==='lobby'?'Belum dimulai':r.status==='end'?'Latihan selesai':`Fase ${ph+1}: ${esc(p.n)}`}</h2>`;
 if(r.status!=='lobby')h+=`<p class="note">${esc(p.w)}</p><p>${esc(T(p.inj))}</p>`;
 const ot=r.status==='play'?openTasks(ph):[];if(r.status==='play'){const all=G.events.filter(e=>taskOf(e)&&e.phase===ph);if(all.length)h+=`<div class="item" style="border-color:#e0b354"><b>Tugas eksekusi fase ini</b>${all.map(e=>{const t=taskOf(e),xe=taskEv(e);return`<p style="margin:4px 0">${taskDone(e)?`<span class="tag g">selesai · ${esc(xe?.quality||'')}</span>`:'<span class="tag r">belum</span>'} ${esc(t.X.l)} <span class="note">· ${esc(RN(t.who))} · dari ${esc(SHORT[e.role]||RN(e.role))}</span></p>`}).join('')}</div>`}
-h+=`<div class="btns" style="margin-top:10px">${r.status==='lobby'?'<button class="btn red" id="start" type="button">Mulai latihan (Fase 1)</button>':r.status==='play'?`<button class="btn red" id="next" type="button" ${ot.length&&!G.forceNext?'disabled':''}>${ph<5?'Akhiri fase '+(ph+1)+' dan lanjut':'Akhiri latihan'}</button>${ot.length?`<label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:600"><input type="checkbox" id="forcenext" ${G.forceNext?'checked':''} style="width:20px;height:20px"> Lanjut walau ${ot.length} tugas belum selesai</label>`:''}`:''}<button class="btn ghost sm" id="reset" type="button">Ulang dari awal</button></div>
+h+=`<div class="btns" style="margin-top:10px">${r.status==='lobby'?'<button class="btn red" id="start" type="button">Mulai latihan (Fase 1)</button>':r.status==='play'?`<button class="btn red" id="next" type="button" ${ot.length&&!G.forceNext?'disabled':''}>${ph<5?'Akhiri fase '+(ph+1)+' dan lanjut':'Akhiri latihan'}</button>${ot.length?`<label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:600"><input type="checkbox" id="forcenext" ${G.forceNext?'checked':''} style="width:20px;height:20px"> Lanjut walau ${ot.length} tugas belum selesai</label>`:''}`:''}${r.status==="play"?`<button class="btn sm" id="endnow" type="button">Akhiri pelatihan sekarang</button>`:""}<button class="btn ghost sm" id="reset" type="button">Ulang dari awal</button></div><p class="note" style="margin-top:6px">Ruang berlaku sampai <b>${fmtDT(roomExpAt(r))}</b> (24 jam sejak dibuat)${roomExpired(r)?' · <b style="color:#c0392b">sudah kedaluwarsa, peserta tidak bisa masuk</b>':''}. Saat pelatihan diakhiri, peserta otomatis keluar dari ruang 60 detik kemudian.</p>
 <p class="note" style="margin-top:6px">Saat fase diakhiri, sistem menghitung kasus diare baru dari kondisi layanan, menurunkan sedikit kualitas air dan higiene (perlu dirawat), dan mengisi ulang energi pemain.</p></div>`;
 if(r.status==='play'){h+=`<div class="panel"><h2>Misi keputusan fase ini</h2>${p.d.map((d,j)=>{const c=choiceOf(ph,j),o=c?d.o[c.choice]:null,who=c?G.players.find(x=>x.id===c.player_id):null;return`<div class="item"><span class="tag ${c?'g':'r'}">${c?'Selesai':'Belum'}</span> <span class="tag">${esc(RN(d.who))}</span> <span class="tag b">${esc(ZN(d.loc))}</span>${present.has(d.who)?'':' <span class="tag r">tidak ada pemain</span>'}<h3>${esc(d.q)}</h3>${o?`<p>${esc(who?.name||'')}: ${esc(o.t)} <b class="${{baik:'good',cukup:'warnc',kurang:'badc'}[o.s]}">(${o.s})</b></p>`:''}</div>`}).join('')}</div>
 <div class="panel"><h2>Pesan inject pemangku kepentingan</h2>${p.msg.map((m,k)=>{const sent=G.events.some(e=>String(e.dkey||'').split('|')[0]==='p-'+m[0]+'-'+ph+'-'+k);return`<div class="item"><span class="tag b">${esc(RN(m[0]))}</span>${sent?'<span class="tag g">terkirim</span>':''}<p>"${esc(m[1])}"</p><button class="btn ghost sm" data-say="${m[0]}" data-k="${k}" type="button">Kirim sebagai ${esc(SHORT[m[0]]||RN(m[0]))}</button></div>`}).join('')}</div>`}
@@ -1192,6 +1212,7 @@ else if(t.id==='start'){await gm('phase',{phase:0,delta:limDelta(),text:'Latihan
 else if(t.id==='next'){if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Klik lagi untuk konfirmasi';return}const i=r.phase,nc=Math.round(s.pop*risk(s,i)*0.0006*DUR[i]),d={cases:nc,frc:-3,hyg:-3};
 if(i<5){if(PHS()[i+1].grow)d.pop=Math.round(s.pop*(PHS()[i+1].grow-1));G.forceNext=false;Object.assign(d,limDelta());await gm('phase',{phase:i+1,delta:d,text:`Fase ${i+1} berakhir: +${nc} kasus diare baru. Fase ${i+2} dimulai.`});if(G.tset.auto)await gm('timer',{minutes:G.tset.ph[i+1]})}
 else{await gm('adjust',{delta:d,text:`Fase 6 berakhir: +${nc} kasus diare baru.`});await gm('status',{status:'end'});await gm('timer',{})}await loadAll(false);gmRender(true)}
+else if(t.id==='endnow'){if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Klik lagi: semua peserta keluar dalam 60 detik';return}await gm('status',{status:'end'});await gm('timer',{});await loadAll(false);gmRender(true)}
 else if(t.id==='reset'){if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Klik lagi: semua keputusan dan log dihapus';return}await gm('reset',{state:initState(s.pop0||s.pop,s.b0||1000,s.mode)});await loadAll(true);gmRender(true)}
 else if(t.dataset.say){const ph=r.phase,k=+t.dataset.k,m=PHS()[ph].msg[k];const tk=TASKX()['p'+ph+'-'+k];await gm('say',{role:m[0],target:'semua',text:m[1],dkey:'p-'+m[0]+'-'+ph+'-'+k+(tk?'|'+tk:''),delta:{}});await loadAll(false);gmRender(true)}
 else if(t.dataset.saykey){const key=t.dataset.saykey,pr=G.preset[key]||{},txt=($('#pt-'+key)?.value||'').trim();if(!txt)return;t.disabled=true;await gm('say',{role:pr.role,target:$('#pg-'+key).value,text:txt,dkey:key+(()=>{const v=$('#tk-'+key)?.value;if(!v)return'';const d=TASKX()[presetBase(key)]||'';return'|'+v+(d.startsWith(v+'@')?d.slice(v.length):'')})(),delta:pr.fx||{}});await loadAll(false);gmRender(true)}
@@ -1348,6 +1369,7 @@ $('#avs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)
 $('#t-join').onclick=()=>{$('#t-join').setAttribute('aria-current',true);$('#t-gm').setAttribute('aria-current',false);$('#f-join').hidden=false;$('#f-gm').hidden=true};
 $('#t-gm').onclick=()=>{$('#t-gm').setAttribute('aria-current',true);$('#t-join').setAttribute('aria-current',false);$('#f-join').hidden=true;$('#f-gm').hidden=false};
 $('#j-go').onclick=async()=>{const code=$('#j-code').value.trim().toUpperCase(),name=$('#j-name').value.trim();if(code.length<5||!name){$('#j-msg').textContent='Isi kode ruang dan nama.';return}
+try{const {data:rr}=await sb.from('ttx_rooms').select('status,created_at').eq('code',code).maybeSingle();if(rr&&rr.status==='end'){$('#j-msg').textContent='Pelatihan di ruang '+code+' sudah berakhir.';return}if(rr&&roomExpired(rr)){$('#j-msg').textContent='Ruang '+code+' sudah kedaluwarsa (berlaku 24 jam sejak dibuat). Minta kode ruang baru ke fasilitator.';return}}catch(e){}
 $('#j-go').disabled=true;const org=$('#j-org').value.trim();if(!$('#j-orgbox').hidden&&!org){$('#j-msg').textContent='Isi nama lembaga/organisasi kamu.';$('#j-go').disabled=false;return}const r=await rpc('ttx_join',{p_code:code,p_name:name,p_avatar:avSel,p_org:org||null});$('#j-go').disabled=false;if(r&&r.ok){G.auth={code:r.code,id:r.id,secret:r.secret};LS.set('ttx_me',G.auth);enterPlay()}else if(r)$('#j-msg').textContent=r.reason};
 $('#g-new').onclick=async()=>{$('#g-new').disabled=true;const pop=Math.max(500,+$('#g-pop').value||6000),b=Math.max(100,+$('#g-bud').value||1000);const r=await rpc('ttx_create_room',{p_title:$('#g-title').value.trim()||'TTX Respons WASH',p_hazard:$('#g-haz').value,p_state:initState(pop,b,$('#g-mode').value)});$('#g-new').disabled=false;
 if(r&&r.code){G.auth={code:r.code,secret:r.secret};LS.set('ttx_gm',G.auth);enterGM()}};
