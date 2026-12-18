@@ -57,7 +57,8 @@ textarea{min-height:80px}
 /* play */
 #play{background:var(--navy)}
 .endov{position:fixed;inset:0;z-index:80;background:rgba(14,24,42,.78);display:flex;align-items:center;justify-content:center;padding:16px}
-.endov[hidden]{display:none}.endov .frame{max-width:440px;width:100%;text-align:center;padding:22px 20px}
+.endov[hidden]{display:none}
+.accbox{margin-top:12px;padding:12px;border:2px solid var(--gold);border-radius:14px;background:#fff8e6}.endov .frame{max-width:440px;width:100%;text-align:center;padding:22px 20px}
 .endcd{margin:14px 0 6px;display:flex;flex-direction:column;align-items:center}.endcd b{font:800 54px/1 "Baloo 2",sans-serif;color:#c8102e}.endcd span{font-size:14px;color:#6b5a3a}
 .hudrow{display:flex;align-items:stretch;background:linear-gradient(180deg,#1b2d4b,#24406a);border-bottom:2px solid var(--gold);box-shadow:0 3px 10px rgba(0,0,0,.3);position:relative;z-index:2}
 .hudrow .hud{flex:1;min-width:0;border-bottom:0;box-shadow:none;background:none}
@@ -210,16 +211,25 @@ th{font-size:13px;color:var(--mute)}
 <p class="note" id="j-resume"></p>
 </div>
 <div id="f-gm" hidden>
-<p class="note" style="margin-top:10px">Peserta memegang posisi tim WASH. Pemangku kepentingan (BNPB, Donor, Wartawan, dll.) diperankan fasilitator. Fasilitator utama membuat ruang; fasilitator lain cukup membuka ruang dengan kode yang sama.</p><h3 style="margin-top:12px">Buat ruang latihan baru</h3>
+<p class="note" style="margin-top:10px">Peserta memegang posisi tim WASH. Pemangku kepentingan (BNPB, Donor, Wartawan, dll.) diperankan fasilitator. Fasilitator utama membuat ruang; fasilitator pemeran masuk lewat link fasilitator pemeran yang dibagikan dari panel, atau dengan kode ruang ditambah kode akses.</p>
+<div class="accbox"><label for="g-acc">Kode akses fasilitator</label><input id="g-acc" type="password" autocomplete="current-password" placeholder="Wajib untuk membuat atau membuka ruang">
+<label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-weight:600"><input type="checkbox" id="g-rem" style="width:18px;height:18px"> Ingat di perangkat ini</label>
+<p class="note" style="margin:4px 0 0">Hanya pemegang kode akses yang bisa membuat ruang latihan dan membuka panel fasilitator. Peserta hanya bisa masuk ke ruang yang dibuat pemegang kode.</p></div>
+<h3 style="margin-top:16px">Buat ruang latihan baru</h3>
 <label for="g-mode">Jenis latihan</label><select id="g-mode"><option value="pmi">Internal PMI: peserta tim WASH PMI</option><option value="klaster">Eksternal: Klaster WASH multi-organisasi</option></select>
 <label for="g-title">Judul latihan</label><input id="g-title" value="TTX Respons WASH">
 <div class="row2"><div><label for="g-haz">Skenario</label><select id="g-haz"><option value="gempa">Gempa bumi</option><option value="banjir">Banjir bandang dan longsor</option></select></div>
 <div><label for="g-pop">Pengungsi awal</label><input id="g-pop" type="number" value="6000" min="500" step="100"></div></div>
 <label for="g-bud">Anggaran awal (Rp juta)</label><input id="g-bud" type="number" value="1000" min="100" step="50">
-<p class="btns" style="margin-top:14px"><button class="btn red" id="g-new" type="button">Buat ruang</button></p>
+<p class="btns" style="margin-top:14px"><button class="btn red" id="g-new" type="button">Buat ruang</button><span class="note" id="g-msg0"></span></p>
 <h3 style="margin-top:18px">Buka ruang yang sudah ada</h3>
 <label for="g-code">Kode ruang</label><input id="g-code" maxlength="5" style="text-transform:uppercase" autocomplete="off">
 <p class="btns" style="margin-top:12px"><button class="btn" id="g-open" type="button">Buka sebagai fasilitator</button><span class="note" id="g-msg"></span></p>
+<details style="margin-top:18px"><summary style="font-weight:700;cursor:pointer">Ganti kode akses fasilitator</summary>
+<label for="a-old">Kode akses saat ini</label><input id="a-old" type="password" autocomplete="current-password">
+<label for="a-new">Kode akses baru (minimal 8 karakter)</label><input id="a-new" type="password" autocomplete="new-password">
+<label for="a-new2">Ulangi kode akses baru</label><input id="a-new2" type="password" autocomplete="new-password">
+<p class="btns" style="margin-top:10px"><button class="btn" id="a-go" type="button">Simpan kode baru</button><span class="note" id="a-msg"></span></p></details>
 </div>
 </div>
 </section>
@@ -1140,7 +1150,7 @@ function gm(action,payload){return rpc('ttx_gm',{p_code:G.code,p_secret:G.auth.s
 function gmTab(t){G.gmTab=t;document.querySelectorAll('#gmnav button').forEach(b=>b.setAttribute('aria-current',b.dataset.g===t));gmRender(true)}
 let gmPending=false;function gmRender(force){if(G.mode!=='gm')return;const main=$('#gmmain'),a=document.activeElement;if(!force&&a&&main.contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)){gmPending=true;return}gmPending=false;
 {const nb=document.querySelector('#gmnav [data-g="peran"]'),n=poskoPending();if(nb)nb.textContent='Inject peran'+(n?` (${n})`:'');const box=$('#gmnote');if(box){if(n){const op=G.events.filter(e=>toPosko(e)&&!answered(e)),last=op[op.length-1],m=parseMsg(last?.text),pl=G.players.find(p=>p.id===last?.player_id),urg=op.filter(e=>parseMsg(e.text).urg).length;box.innerHTML=`<span><b>${n} pesan/permintaan menunggu jawaban Posko${urg?` · ${urg} SEGERA`:''}</b> · Terbaru dari ${esc(pl?.name||'')} (${esc(RN(last?.role))}): ${esc(m.body.slice(0,120))}</span><button class="btn red sm" type="button" id="gn-open">Buka Kotak masuk Posko</button>`;box.hidden=false;if(n>(G.lastPend||0))chirp()}else box.hidden=true;G.lastPend=n}}if(!force&&G.gmTab==='peta'&&$('#gmcv')&&G.room){liveUpdate();return}const r=G.room;if(!r){main.innerHTML=`<div class="panel"><h2>Memuat ruang ${esc(G.code||'')}…</h2><p>${G.loadErr?'Gagal memuat data: '+esc(G.loadErr):'Mohon tunggu sebentar.'}</p><p class="btns"><button class="btn sm" type="button" onclick="location.reload()">Muat ulang</button></p></div>`;return}const h=HAZ[r.hazard]||HAZ.gempa;$('#gm-code').textContent=r.code;$('#gm-title').textContent=r.title;
-const url=location.origin+location.pathname+'?r='+r.code;$('#gm-sub').innerHTML=`${isK()?'<b>Klaster WASH multi-organisasi</b> · ':'Internal PMI · '}${esc(h.name)} · ${esc(h.kab)} (fiktif) · ${roomExpired(r)?'<b style="color:#ff8a7d">Kedaluwarsa</b>':r.status==='lobby'?'Lobi':r.status==='end'?'Selesai':'Fase '+(r.phase+1)} · Berlaku s.d. ${fmtDT(roomExpAt(r))} · Link gabung: <b>${esc(url)}</b><br>Fasilitator lain cukup memilih "Saya fasilitator" lalu memasukkan kode ruang ini.<div class="btns" style="margin-top:6px"><button class="btn ghost sm" id="cofac" type="button">Salin link fasilitator pemeran</button><button class="btn ghost sm" id="qrtog" type="button">${G.qrFac?'Tampilkan QR peserta':'Tampilkan QR fasilitator'}</button><span id="cofmsg"></span></div>`;
+const url=location.origin+location.pathname+'?r='+r.code;$('#gm-sub').innerHTML=`${isK()?'<b>Klaster WASH multi-organisasi</b> · ':'Internal PMI · '}${esc(h.name)} · ${esc(h.kab)} (fiktif) · ${roomExpired(r)?'<b style="color:#ff8a7d">Kedaluwarsa</b>':r.status==='lobby'?'Lobi':r.status==='end'?'Selesai':'Fase '+(r.phase+1)} · Berlaku s.d. ${fmtDT(roomExpAt(r))} · Link gabung: <b>${esc(url)}</b><br>Fasilitator pemeran masuk lewat tombol "Salin link fasilitator pemeran" di bawah, atau dengan kode ruang ditambah kode akses fasilitator.<div class="btns" style="margin-top:6px"><button class="btn ghost sm" id="cofac" type="button">Salin link fasilitator pemeran</button><button class="btn ghost sm" id="qrtog" type="button">${G.qrFac?'Tampilkan QR peserta':'Tampilkan QR fasilitator'}</button><span id="cofmsg"></span></div>`;
 const qurl=G.qrFac?facUrl():url;if($('#gm-qr').dataset.done!==qurl&&window.qrcode){try{const q=qrcode(0,'M');q.addData(qurl);q.make();$('#gm-qr').innerHTML=q.createSvgTag({cellSize:3,margin:2,scalable:true});$('#gm-qr').dataset.done=qurl;$('#gm-qr').style.outline=G.qrFac?'4px solid #b5179e':''}catch(e){}}
 const st=main.scrollTop;let h2='<p id="gm-alert" class="badc" style="font-weight:800;min-height:1em"></p>';const t=G.gmTab;
 if(t==='pemain')h2+=gmPlayers();else if(t==='kendali')h2+=gmControl();else if(t==='peta')h2+=liveHtml();
@@ -1371,9 +1381,12 @@ $('#t-gm').onclick=()=>{$('#t-gm').setAttribute('aria-current',true);$('#t-join'
 $('#j-go').onclick=async()=>{const code=$('#j-code').value.trim().toUpperCase(),name=$('#j-name').value.trim();if(code.length<5||!name){$('#j-msg').textContent='Isi kode ruang dan nama.';return}
 try{const {data:rr}=await sb.from('ttx_rooms').select('status,created_at').eq('code',code).maybeSingle();if(rr&&rr.status==='end'){$('#j-msg').textContent='Pelatihan di ruang '+code+' sudah berakhir.';return}if(rr&&roomExpired(rr)){$('#j-msg').textContent='Ruang '+code+' sudah kedaluwarsa (berlaku 24 jam sejak dibuat). Minta kode ruang baru ke fasilitator.';return}}catch(e){}
 $('#j-go').disabled=true;const org=$('#j-org').value.trim();if(!$('#j-orgbox').hidden&&!org){$('#j-msg').textContent='Isi nama lembaga/organisasi kamu.';$('#j-go').disabled=false;return}const r=await rpc('ttx_join',{p_code:code,p_name:name,p_avatar:avSel,p_org:org||null});$('#j-go').disabled=false;if(r&&r.ok){G.auth={code:r.code,id:r.id,secret:r.secret};LS.set('ttx_me',G.auth);enterPlay()}else if(r)$('#j-msg').textContent=r.reason};
-$('#g-new').onclick=async()=>{$('#g-new').disabled=true;const pop=Math.max(500,+$('#g-pop').value||6000),b=Math.max(100,+$('#g-bud').value||1000);const r=await rpc('ttx_create_room',{p_title:$('#g-title').value.trim()||'TTX Respons WASH',p_hazard:$('#g-haz').value,p_state:initState(pop,b,$('#g-mode').value)});$('#g-new').disabled=false;
+function accVal(msgEl){const v=$('#g-acc').value;if(!v){$(msgEl).textContent='Isi kode akses fasilitator dulu.';$('#g-acc').focus();return null}return v}
+function accRemember(v){if($('#g-rem').checked)LS.set('ttx_acc',v);else LS.del('ttx_acc')}
+{const ra=LS.get('ttx_acc');if(ra){$('#g-acc').value=ra;$('#g-rem').checked=true}}
+$('#g-new').onclick=async()=>{const acc=accVal('#g-msg0');if(!acc)return;$('#g-msg0').textContent='';$('#g-new').disabled=true;const pop=Math.max(500,+$('#g-pop').value||6000),b=Math.max(100,+$('#g-bud').value||1000);const r=await rpc('ttx_create_room',{p_title:$('#g-title').value.trim()||'TTX Respons WASH',p_hazard:$('#g-haz').value,p_state:initState(pop,b,$('#g-mode').value),p_access:acc});$('#g-new').disabled=false;if(!r||r.ok===false){$('#g-msg0').textContent=r?.reason||'Gagal membuat ruang. Periksa koneksi.';return}accRemember(acc);
 if(r&&r.code){G.auth={code:r.code,secret:r.secret};LS.set('ttx_gm',G.auth);enterGM()}};
-$('#g-open').onclick=async()=>{const code=$('#g-code').value.trim().toUpperCase();if(code.length<5){$('#g-msg').textContent='Isi kode ruang.';return}$('#g-open').disabled=true;const r=await rpc('ttx_gm_key',{p_code:code});$('#g-open').disabled=false;if(!r||!r.ok){$('#g-msg').textContent=r?.reason||'Kode ruang tidak ditemukan.';return}G.auth={code:r.code,secret:r.secret};LS.set('ttx_gm',G.auth);enterGM()};
+$('#g-open').onclick=async()=>{const code=$('#g-code').value.trim().toUpperCase();if(code.length<5){$('#g-msg').textContent='Isi kode ruang.';return}const acc=accVal('#g-msg');if(!acc)return;$('#g-open').disabled=true;const r=await rpc('ttx_gm_key',{p_code:code,p_access:acc});$('#g-open').disabled=false;if(!r||!r.ok){$('#g-msg').textContent=r?.reason||'Kode ruang tidak ditemukan.';return}accRemember(acc);G.auth={code:r.code,secret:r.secret};LS.set('ttx_gm',G.auth);enterGM()};
 
 function boot(){buildMap();drawBG();avatars();try{document.fonts.ready.then(()=>{drawBG();avatars()})}catch(e){}G.pos['posko-door']={x:DOOR[0],y:DOOR[1]};requestAnimationFrame(loop);
 const fh=location.hash.match(/^#f=([A-Z0-9]{5})\.([0-9a-f-]{36})$/i);if(fh&&sb){G.auth={code:fh[1].toUpperCase(),secret:fh[2]};LS.set('ttx_gm',G.auth);history.replaceState(null,'',location.pathname);enterGM();return}
@@ -1382,6 +1395,9 @@ if(!sb){$('#j-msg').textContent='Tidak bisa memuat pustaka Supabase. Periksa kon
 const me=LS.get('ttx_me'),gmA=LS.get('ttx_gm');
 if(q.has('gm')&&gmA){G.auth=gmA;enterGM();return}
 G.rc=rc;homeResume()}
+$('#a-go').onclick=async()=>{const o=$('#a-old').value,n=$('#a-new').value,n2=$('#a-new2').value;if(!o||!n){$('#a-msg').textContent='Isi kode lama dan kode baru.';return}if(n.length<8){$('#a-msg').textContent='Kode baru minimal 8 karakter.';return}if(n!==n2){$('#a-msg').textContent='Ulangan kode baru tidak sama.';return}
+$('#a-go').disabled=true;const r=await rpc('ttx_set_access',{p_old:o,p_new:n});$('#a-go').disabled=false;if(!r||!r.ok){$('#a-msg').textContent=r?.reason||'Gagal menyimpan. Periksa koneksi.';return}
+$('#a-old').value=$('#a-new').value=$('#a-new2').value='';if(LS.get('ttx_acc'))LS.set('ttx_acc',n);$('#g-acc').value=LS.get('ttx_acc')?n:'';$('#a-msg').textContent='Kode akses baru tersimpan. Kode lama tidak berlaku lagi.'};
 function homeResume(){const me=LS.get('ttx_me'),gmA=LS.get('ttx_gm'),rc=G.rc||'';$('#j-resume').innerHTML='';const gb=$('#gmres-box');if(gb)gb.remove();
 if(me&&(!rc||rc===me.code)){$('#j-resume').innerHTML=`Kamu pernah bergabung di ruang <b>${esc(me.code)}</b>. <button class="btn sm" id="resume" type="button">Lanjutkan</button> <button class="btn ghost sm" id="forget" type="button">Gabung sebagai orang baru</button>`;
 $('#resume').onclick=()=>{G.auth=me;enterPlay()};$('#forget').onclick=()=>{LS.del('ttx_me');$('#j-resume').textContent=''}}
