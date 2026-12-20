@@ -213,11 +213,27 @@ const MATERIALS = {
 };
 const pipeName = (mat) => { const l = MATERIALS[mat]?.label || mat; return /^pipa/i.test(l) ? l : 'Pipa ' + l; };
 const DIAMETERS = [16, 20, 25, 32, 40, 50, 63, 75, 90, 110, 125, 150, 160, 200, 225, 250, 315];
+// Satuan tampilan diameter: 'mm' (Ø luar / DN) atau 'in' (ukuran nominal inci di pasaran). Nilai yang disimpan & dihitung tetap mm.
+// Plastik (HDPE/PVC/PE) = Ø luar → inci pasaran; GIP = DN → inci nominal (DN15 = ½", DN65 = 2½", dst.).
+const DIA_IN_PLASTIC = { 16: '⅜"', 20: '½"', 25: '¾"', 32: '1"', 40: '1¼"', 50: '1½"', 63: '2"', 75: '2½"', 90: '3"', 110: '4"', 125: '5"', 140: '5"', 150: '6"', 160: '6"', 180: '7"', 200: '8"', 225: '9"', 250: '10"', 280: '11"', 315: '12"' };
+const DIA_IN_GIP = { 15: '½"', 16: '½"', 20: '¾"', 25: '1"', 32: '1¼"', 40: '1½"', 50: '2"', 63: '2½"', 65: '2½"', 75: '3"', 80: '3"', 90: '3"', 100: '4"', 110: '4"', 125: '5"', 150: '6"', 160: '6"' };
+const inchOf = (mat, d) => (mat === 'GIP' ? DIA_IN_GIP : DIA_IN_PLASTIC)[+d] || (String(Math.round(+d / 25.4 * 4) / 4).replace('.', ',') + '"');
+let DIA_UNIT = 'mm'; let SET_DIA_UNIT = null; // diisi App setiap render dari project.settings.diaUnit
+// Teks diameter untuk tampilan: mm → "Ø110", inci → '4"' (withMm: '4" (Ø110)')
+const diaTxt = (mat, d, withMm) => DIA_UNIT === 'in' ? inchOf(mat, d) + (withMm ? ` (Ø${d})` : '') : 'Ø' + d;
+const diaUnitTxt = (mat, d) => DIA_UNIT === 'in' ? inchOf(mat, d) : `Ø${d} mm`; // tempat yang dulu menulis "Ø110 mm"
+// Pilihan dropdown: mode inci menyembunyikan ukuran yang inci-nya kembar (mis. GIP Ø75/Ø90 = 3"), kecuali nilai yang sedang dipakai
+const diaOpts = (mat, list, cur) => { if (DIA_UNIT !== 'in') return list; const seen = new Set(); return list.filter(d => { const k = inchOf(mat, d); if (seen.has(k) && d !== +cur) return false; seen.add(k); return true; }); };
+const diaOptLabel = (mat, d) => DIA_UNIT === 'in' ? `${inchOf(mat, d)}  (Ø${d} mm)` : `Ø${d}`;
+function DiaUnitToggle({ id = 'dia-unit', className = '' }) {
+  return <div id={id} className={'inline-flex rounded-md border border-line overflow-hidden text-[11px] ' + className} title="Satuan tampilan diameter pipa (perhitungan tetap memakai mm)">
+    {[['mm', 'mm'], ['in', 'inci']].map(([k, l]) => <button key={k} type="button" id={id + '-' + k} className={'px-2 py-0.5 ' + (DIA_UNIT === k ? 'bg-aqua-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50')} onClick={() => SET_DIA_UNIT && SET_DIA_UNIT(k)}>{l}</button>)}</div>;
+}
 const DEFAULT_SETTINGS = {
   trenchWidth: 0.6, trenchDepth: 1.0, sandBed: 0.10, sandCover: 0.10,
   wastePct: 2, ppnPct: 11, vMin: 0.6, vMax: 2.5, pMin: 10, pMax: 80,
   bendAngle: 15, staInterval: 50, hlMax: 10,
-  elevSource: 'dem', geoidOffset: 0, gpsMaxAcc: 20, gpsMinStep: 3, autoNodes: true, autoTol: 6, autoMaxSeg: 100, flexCurve: true, srPeople: 5, srLpcd: 100, srPeak: 2, srPmin: 5, srMat: 'PE', srDia: 20, srMaxLen: 150,
+  elevSource: 'dem', geoidOffset: 0, gpsMaxAcc: 20, gpsMinStep: 3, diaUnit: 'mm', autoNodes: true, autoTol: 6, autoMaxSeg: 100, flexCurve: true, srPeople: 5, srLpcd: 100, srPeak: 2, srPmin: 5, srMat: 'PE', srDia: 20, srMaxLen: 150,
 };
 const DEFAULT_DED = { sheet: 'layout', paper: 'A3', lsEnd: '', csDiameter: 0 };
 const STATUS_COLORS = { ok: '#16a34a', low: '#eab308', high: '#dc2626', neg: '#dc2626', hp: '#7c3aed', idle: '#94a3b8', iso: '#94a3b8', src: '#1676C0' };
@@ -1072,7 +1088,7 @@ function computeHydraulics(project) {
   });
   pipes.forEach(p => { const a = nmap[p.from], b = nmap[p.to]; if (!a || !b || !(p.path || []).length || !isFlex(p.material)) return;
     const bad = pipeBends(p, a, b, s.bendAngle).filter(x => x.fitting); if (!bad.length) return; const w = bad.reduce((m, x) => x.R < m.R ? x : m);
-    warnings.push({ level: 'low', ref: p.id, text: `Lengkung ${p.label} (${p.material} Ø${p.diameter}) terlalu tajam di ${bad.length} titik belok: R ≈ ${fmt(w.R, 1)} m < ${MATERIALS[p.material].flex}×OD = ${fmt(w.Rmin, 1)} m. Dihitung memakai fitting bend; perlebar lengkungan bila ingin tanpa fitting.` }); });
+    warnings.push({ level: 'low', ref: p.id, text: `Lengkung ${p.label} (${p.material} ${diaTxt(p.material, p.diameter)}) terlalu tajam di ${bad.length} titik belok: R ≈ ${fmt(w.R, 1)} m < ${MATERIALS[p.material].flex}×OD = ${fmt(w.Rmin, 1)} m. Dihitung memakai fitting bend; perlebar lengkungan bila ingin tanpa fitting.` }); });
   pipes.forEach(p => { const r = pipeRes[p.id]; if (r && r.Q > 0 && !r.trans && +s.hlMax > 0 && r.hfkm > +s.hlMax) warnings.push({ level: 'low', ref: p.id, text: `Gradien kehilangan tekan ${p.label} ${fmt(r.hfkm, 1)} m/km > ${fmt(+s.hlMax, 0)} m/km (SNI 7509:2011). Pertimbangkan diameter lebih besar.` }); });
   const totalDemand = nodes.filter(n => !isSrc(n)).reduce((a, n) => a + nodeDemand(n, s), 0);
   const totalLength = Object.values(lengths).reduce((a, b) => a + b, 0);
@@ -1263,7 +1279,7 @@ function buildRAB(project, boq) {
       ['sand', 'Urugan pasir alas dan penutup pipa, dipadatkan', boq.earth.pasir, 'm³', 285000],
       ['backfill', 'Urugan tanah kembali, dipadatkan per lapis 20 cm', boq.earth.kembali, 'm³', 48000]]),
     sec('pipe', 'PENGADAAN & PEMASANGAN PIPA', boq.pipeGroups.map(g =>
-      [`pipe|${g.material}|${g.diameter}`, `${pipeName(g.material)} Ø${g.diameter} mm (termasuk waste ${project.settings.wastePct}%)`, g.lengthTotal, "m'", defPipePrice(g.material, g.diameter)])),
+      [`pipe|${g.material}|${g.diameter}`, `${pipeName(g.material)} ${diaUnitTxt(g.material, g.diameter)} (termasuk waste ${project.settings.wastePct}%)`, g.lengthTotal, "m'", defPipePrice(g.material, g.diameter)])),
     sec('fit', 'AKSESORIS & FITTING JARINGAN', boq.fittings.map(f => [f.key, f.desc, f.qty, f.unit, f.def, { nodes: f.nodes }])),
     ...(boq.rehab && boq.rehab.items.length ? [sec('rehab', 'REHABILITASI JARINGAN PIPA EXISTING', boq.rehab.items)] : []),
     sec('test', 'PENGUJIAN & PENYELESAIAN', [
@@ -2442,7 +2458,7 @@ function SheetRehab({ project, s, sheetNo, sheetTotal }) {
 }
 function SheetRehabNet({ project, hyd, sheetNo, sheetTotal }) {
   const pipes = project.pipes.filter(p => assetSt(p) !== 'new'); const nodes = project.nodes.filter(n => assetSt(n) !== 'new'); const net = rehabNetItems(project, hyd);
-  const rows = [...pipes.map(p => [p.label, `${p.material} Ø${p.diameter}`, fmt(hyd.pipes[p.id]?.length, 1), ASSET_SHORT[assetSt(p)], assetSt(p) === 'fix' ? [p.leaks ? `${p.leaks} titik bocor` : '', p.replLen ? `ganti ${p.replLen} m` : '', p.raise ? `amankan ${p.raise} m` : ''].filter(Boolean).join(', ') || '-' : assetSt(p) === 'rep' ? 'bongkar + pasang baru' : 'dipakai', String(p.condNote || '').slice(0, 40)]),
+  const rows = [...pipes.map(p => [p.label, `${p.material} ${diaTxt(p.material, p.diameter)}`, fmt(hyd.pipes[p.id]?.length, 1), ASSET_SHORT[assetSt(p)], assetSt(p) === 'fix' ? [p.leaks ? `${p.leaks} titik bocor` : '', p.replLen ? `ganti ${p.replLen} m` : '', p.raise ? `amankan ${p.raise} m` : ''].filter(Boolean).join(', ') || '-' : assetSt(p) === 'rep' ? 'bongkar + pasang baru' : 'dipakai', String(p.condNote || '').slice(0, 40)]),
     ...nodes.map(n => [n.label, NODE_TYPES[n.type].label.split(' / ')[0], '', ASSET_SHORT[assetSt(n)], assetSt(n) === 'fix' ? 'servis / perbaikan' : assetSt(n) === 'rep' ? 'bongkar + pasang baru' : 'dipakai', String(n.condNote || '').slice(0, 40)])];
   return <Sheet meta={project.meta} std={stdLine(project, ['jaringan'])} title="RENCANA REHABILITASI JARINGAN" scaleText="-" sheetNo={sheetNo} sheetTotal={sheetTotal}
     legend={noteLegend([['#64748b', 'Existing baik'], ['#f59e0b', 'Rehabilitasi'], ['#dc2626', 'Bongkar & ganti'], ['#000000', 'Pipa baru']], ['1. Warna yang sama dipakai di denah jaringan.', '2. Uji tekan & flushing jaringan existing setelah', '    perbaikan, sebelum disambung ke pipa baru.', '3. Titik bocor dicari dengan step test / alat', '    pendeteksi bocor sebelum digali.'])}>
@@ -4038,7 +4054,7 @@ function LeafletMap(props) {
       L.polyline(latlngs, { color, weight: w, opacity: 1, dashArray: p.material === 'GIP' ? '10 4 2 4' : p.material === 'PE' ? '2 6' : null, lineCap: p.material === 'PE' ? 'round' : 'butt', interactive: false }).addTo(group);
       const hit = L.polyline(latlngs, { color: '#000', weight: 16, opacity: 0, bubblingMouseEvents: false }).addTo(group);
       hit.on('click', () => propsRef.current.onPipeClick(p.id));
-      hit.bindTooltip(`<b>${p.label}</b> · ${p.material} Ø${p.diameter} mm<br>L = ${fmt(r.length, 1)} m · Q = ${fmt(r.Q)} L/dtk<br>v = ${fmt(r.v)} m/s · hf = ${fmt(r.hf)} m`, { sticky: true });
+      hit.bindTooltip(`<b>${p.label}</b> · ${p.material} ${diaTxt(p.material, p.diameter, true)}${DIA_UNIT === 'in' ? '' : ' mm'}<br>L = ${fmt(r.length, 1)} m · Q = ${fmt(r.Q)} L/dtk<br>v = ${fmt(r.v)} m/s · hf = ${fmt(r.hf)} m`, { sticky: true });
       const am = alongLine(latlngs, 0.5); const mid = am.pt;
       if (r.inTree && r.Q > 0) {
         const fw = r.up === p.from; const s0 = fw ? am.a : am.b, s1 = fw ? am.b : am.a;
@@ -4048,7 +4064,7 @@ function LeafletMap(props) {
       }
       if (showLabels) {
         L.tooltip({ permanent: true, direction: 'center', className: 'tp-plabel', offset: [0, -14], interactive: false })
-          .setLatLng(mid).setContent(`${p.label} Ø${p.diameter} · ${fmt(r.length, 0)} m`).addTo(group);
+          .setLatLng(mid).setContent(`${p.label} ${diaTxt(p.material, p.diameter)} · ${fmt(r.length, 0)} m`).addTo(group);
       }
       if (sel && tool === 'select') {
         const v = pipeVerts(p, a, b); const bends = pipeBends(p, a, b, props.bendAngle || 15); const ms = props.mobile ? 22 : 16;
@@ -4167,7 +4183,7 @@ function CanvasMap(props) {
           <polyline points={ptsStr} fill="none" stroke="transparent" strokeWidth={u * 14} />
           {sel && <polyline points={ptsStr} fill="none" stroke="#f97316" strokeWidth={u * 10} strokeLinecap="round" strokeLinejoin="round" opacity={0.5} />}
           <polyline points={ptsStr} fill="none" stroke={STATUS_COLORS[st === 'src' ? 'ok' : st]} strokeWidth={u * (3 + Math.min(6, p.diameter / 40))} strokeLinecap="round" strokeLinejoin="round" />
-          {showLabels && <text x={M.x} y={M.y - u * 8} fontSize={u * 11} textAnchor="middle" fill="#0b1d33" stroke="#fff" strokeWidth={u * 3} paintOrder="stroke" fontFamily="IBM Plex Mono, monospace">{p.label} Ø{p.diameter} · {fmt(r.length, 0)} m</text>}
+          {showLabels && <text x={M.x} y={M.y - u * 8} fontSize={u * 11} textAnchor="middle" fill="#0b1d33" stroke="#fff" strokeWidth={u * 3} paintOrder="stroke" fontFamily="IBM Plex Mono, monospace">{p.label} {diaTxt(p.material, p.diameter)} · {fmt(r.length, 0)} m</text>}
         </g>;
       })}
       {(props.tracks || []).map(t => t.points.length > 1 && <polyline key={t.id} points={t.points.map(q => { const p = P.toXY(q[0], q[1]); return `${p.x},${-p.y}`; }).join(' ')} fill="none" stroke="#f97316" strokeWidth={u * 3} strokeDasharray={`${u} ${u * 6}`} strokeLinecap="round" pointerEvents="none" />)}
@@ -4304,7 +4320,7 @@ function GpsPanel({ project, setProject, field, onOpenImport, embedded }) {
           <div className="grid grid-cols-4 gap-1">{Object.entries(MATERIALS).map(([k, m]) => <button key={k} type="button" onClick={() => setPrefs(p => ({ ...p, material: k, diameter: k === 'PE' && p.diameter > 63 ? 32 : p.diameter }))}
             className={`rounded-md border px-1 py-1.5 text-[11.5px] font-semibold ${prefs.material === k ? 'bg-aqua-600 text-white border-aqua-600' : 'border-line text-slate-700'}`} title={m.label}>{m.short || k}</button>)}</div>
           <div className="flex items-center gap-2"><span className="text-slate-500 shrink-0">Diameter</span>
-            <select id="gps-dia" className="tp-field num" value={prefs.diameter} onChange={e => setPrefs(p => ({ ...p, diameter: +e.target.value }))}>{DIAMETERS.filter(d => prefs.material !== 'PE' || d <= 63).map(d => <option key={d} value={d}>Ø{d} mm</option>)}</select></div>
+            <select id="gps-dia" className="tp-field num" value={prefs.diameter} onChange={e => setPrefs(p => ({ ...p, diameter: +e.target.value }))}>{diaOpts(prefs.material, DIAMETERS.filter(d => prefs.material !== 'PE' || d <= 63), prefs.diameter).map(d => <option key={d} value={d}>{DIA_UNIT === 'in' ? diaOptLabel(prefs.material, d) : `Ø${d} mm`}</option>)}</select></div>
           <div className="text-[11px] text-slate-500">{MATERIALS[prefs.material].label} · C = {MATERIALS[prefs.material].C}. Pipa fleksibel cocok untuk sambungan rumah & jalur berkelok.</div>
         </div>}
         <label className="flex items-center gap-2"><input id="gps-auto" type="checkbox" checked={!!s.autoNodes} onChange={e => setS('autoNodes', e.target.checked)} />Node otomatis di belokan saat merekam</label>
@@ -4454,8 +4470,9 @@ function MapWorkspace({ project, setProject, hyd, selection, setSelection, field
     <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Pipa baru</div>
     <div className="grid grid-cols-2 gap-1.5">
       <select id="new-mat" className="tp-field" value={prefs.material} onChange={e => setPrefs(p => ({ ...p, material: e.target.value }))}>{Object.entries(MATERIALS).map(([k, m]) => <option key={k} value={k}>{m.short || k}</option>)}</select>
-      <select id="new-dia" className="tp-field num" value={prefs.diameter} onChange={e => setPrefs(p => ({ ...p, diameter: +e.target.value }))}>{DIAMETERS.map(d => <option key={d} value={d}>Ø{d}</option>)}</select>
+      <select id="new-dia" className="tp-field num" value={prefs.diameter} onChange={e => setPrefs(p => ({ ...p, diameter: +e.target.value }))}>{diaOpts(prefs.material, DIAMETERS, prefs.diameter).map(d => <option key={d} value={d}>{diaOptLabel(prefs.material, d)}</option>)}</select>
     </div>
+    <div className="flex items-center justify-between text-[11px] text-slate-500"><span>Satuan diameter</span><DiaUnitToggle id="new-dia-unit" /></div>
   </div>;
   const viewJsx = <div className="space-y-2">
     <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tampilan</div>
@@ -4492,7 +4509,7 @@ function MapWorkspace({ project, setProject, hyd, selection, setSelection, field
     </tbody></table>}
     {listTab === 'pipes' && <table className="tp-table"><thead><tr><th>Pipa</th><th>Jenis</th><th className="r">L (m)</th><th className="r">v</th></tr></thead><tbody>
       {project.pipes.map(p => <tr key={p.id} className={'clickable ' + (selection?.id === p.id ? 'active' : '')} onClick={() => pickRow({ kind: 'pipe', id: p.id })}>
-        <td className="font-semibold">{p.label}</td><td>{p.material} Ø{p.diameter}</td><td className="r">{fmt(hyd.pipes[p.id].length, 1)}</td><td className="r"><VPill v={hyd.pipes[p.id].v} status={hyd.pipes[p.id].status} /></td></tr>)}
+        <td className="font-semibold">{p.label}</td><td>{p.material} {diaTxt(p.material, p.diameter)}</td><td className="r">{fmt(hyd.pipes[p.id].length, 1)}</td><td className="r"><VPill v={hyd.pipes[p.id].v} status={hyd.pipes[p.id].status} /></td></tr>)}
     </tbody></table>}
     {listTab === 'structs' && <table className="tp-table"><thead><tr><th>Bangunan</th><th>Tipe</th><th className="r">Elev</th><th>Lokasi</th></tr></thead><tbody>
       {structs.map(st => { const g = structGeom(st, project); return <tr key={st.id} className={'clickable ' + (selection?.id === st.id ? 'active' : '')} onClick={() => pickRow({ kind: 'struct', id: st.id })}>
@@ -4518,7 +4535,7 @@ function MapWorkspace({ project, setProject, hyd, selection, setSelection, field
           {tools.map(t => <button key={t.id} type="button" onClick={() => setTool(t.id)} className={`flex-1 flex flex-col items-center gap-0.5 py-1.5 text-[10px] font-semibold ${tool === t.id ? 'bg-aqua-600 text-white' : 'text-slate-700'}`}><Icon name={t.icon} size={18} />{t.label.split(' ')[0]}</button>)}
         </div>
         {(tool === 'draw' || tool === 'node') && <button type="button" onClick={() => setSheet('add')} className="self-start pointer-events-auto flex items-center gap-1.5 bg-white rounded-full shadow border border-line px-3 py-1.5 text-[12px] font-semibold text-ink">
-          <span className={'w-2.5 h-2.5 rounded-full ' + (placingStruct ? 'bg-indigo-700' : 'bg-aqua-600')} />{KIND_LABEL(newType)}{!placingStruct && ` · ${prefs.material} Ø${prefs.diameter}`}<Icon name="ChevronDown" size={14} /></button>}
+          <span className={'w-2.5 h-2.5 rounded-full ' + (placingStruct ? 'bg-indigo-700' : 'bg-aqua-600')} />{KIND_LABEL(newType)}{!placingStruct && ` · ${prefs.material} ${diaTxt(prefs.material, prefs.diameter)}`}<Icon name="ChevronDown" size={14} /></button>}
         {el && el.state === 'loading' && <span className="self-start pill s-src pointer-events-auto">Mengambil elevasi DEM…</span>}
         {el && el.state === 'error' && <span className="self-start pill s-low pointer-events-auto">Elevasi DEM offline: memakai perkiraan</span>}
       </div>
@@ -4612,7 +4629,7 @@ function SrFields({ node, project, setProject, upd }) {
         <div className="flex gap-1.5 items-center"><select id="sr-qa" className="tp-field !w-auto" value={node.demandAuto === false ? 'm' : 'a'} onChange={e => upd({ demandAuto: e.target.value === 'a', demand: round2(q * 1000) / 1000 })}><option value="a">Otomatis</option><option value="m">Manual</option></select>
           {node.demandAuto === false ? <NumField id="sr-q" value={node.demand} step="0.005" min="0" onChange={v => upd({ demand: Math.max(0, v) })} /> : <span className="font-mono num">{fmt(q, 3)} L/dtk</span>}</div></Field></div>
     </div>
-    {sp ? <div className="text-slate-600">Pipa dinas {sp.label}: {sp.material} Ø{sp.diameter} mm.</div>
+    {sp ? <div className="text-slate-600">Pipa dinas {sp.label}: {sp.material} {diaUnitTxt(sp.material, sp.diameter)}.</div>
       : <div className="rounded bg-amber-50 border border-amber-200 text-amber-900 px-2 py-1">SR belum tersambung{node.srFar > 0 ? `: pipa distribusi terdekat ± ${node.srFar} m (> ${s.srMaxLen} m)` : ''}.</div>}
     <Btn icon="Cable" variant="outline" onClick={reconnect}>Sambung ulang ke pipa terdekat</Btn>
   </div>;
@@ -4648,7 +4665,7 @@ function NodeInspector({ node, res, project, setProject, hyd, upd, onDelete, set
     </div>
     <StampInfo item={node} />
     {pipes.length > 0 && <div className="text-[12px]"><div className="text-slate-500 mb-1">Pipa terhubung</div><div className="flex flex-wrap gap-1">
-      {pipes.map(p => <button key={p.id} type="button" onClick={() => setSelection({ kind: 'pipe', id: p.id })} className="pill s-idle hover:ring-1 hover:ring-aqua-400">{p.label} · Ø{p.diameter}</button>)}</div></div>}
+      {pipes.map(p => <button key={p.id} type="button" onClick={() => setSelection({ kind: 'pipe', id: p.id })} className="pill s-idle hover:ring-1 hover:ring-aqua-400">{p.label} · {diaTxt(p.material, p.diameter)}</button>)}</div></div>}
   </div>;
 }
 function PipeRoute({ pipe, nmap, upd, bendAngle, tracks }) {
@@ -4678,7 +4695,7 @@ function PipeInspector({ pipe, res, nmap, upd, onDelete, onSplit, bendAngle = 15
       <Field label="Label"><input id="pipe-label" className="tp-field" value={pipe.label} onChange={e => upd({ label: e.target.value })} /></Field>
       <Field label="Panjang (otomatis)"><div className="tp-field num font-mono bg-ground">{fmt(res.length, 2)} m</div></Field>
       <Field label="Jenis pipa"><select id="pipe-mat" className="tp-field" value={pipe.material} onChange={e => upd({ material: e.target.value })}>{Object.entries(MATERIALS).map(([k, m]) => <option key={k} value={k}>{k} (C={m.C})</option>)}</select></Field>
-      <Field label="Diameter (mm)"><select id="pipe-dia" className="tp-field num" value={pipe.diameter} onChange={e => upd({ diameter: +e.target.value })}>{DIAMETERS.map(d => <option key={d} value={d}>Ø{d}</option>)}</select></Field>
+      <Field label={<span className="flex items-center justify-between gap-2"><span>{DIA_UNIT === 'in' ? 'Diameter (inci)' : 'Diameter (mm)'}</span><DiaUnitToggle id="pipe-dia-unit" /></span>}><select id="pipe-dia" className="tp-field num" value={pipe.diameter} onChange={e => upd({ diameter: +e.target.value })}>{diaOpts(pipe.material, DIAMETERS, pipe.diameter).map(d => <option key={d} value={d}>{diaOptLabel(pipe.material, d)}</option>)}</select></Field>
       <Field label="Ø dalam terukur (mm, opsional)" hint={`Standar: ${fmt(innerD(pipe.material, pipe.diameter), 1)} mm. Isi untuk pipa existing hasil ukur; isi 0 untuk kembali ke standar.`}><NumField id="pipe-din" value={+pipe.dIn > 0 ? pipe.dIn : ''} step="0.1" min="0" onChange={v => upd({ dIn: +v > 0 ? +v : null })} /></Field>
     </div>
     <div className="rounded-md bg-ground px-3 py-2 grid grid-cols-2 gap-y-1 text-[12px]">
@@ -4713,7 +4730,7 @@ function NetworkSchematic({ project, hyd, mode = 'velocity', height = 360, onSel
       const mx = M2.x, my = M2.y; const ll = Math.hypot(B2.x - A2.x, B2.y - A2.y) || 1; let nx = -(B2.y - A2.y) / ll, ny = (B2.x - A2.x) / ll; if (nx > 0) { nx = -nx; ny = -ny; }
       return <g key={p.id} onClick={() => onSelect && onSelect({ kind: 'pipe', id: p.id })} style={{ cursor: 'pointer' }}>
         <polyline points={line.map(q => { const t = xyL(q); return t.x + ',' + t.y; }).join(' ')} fill="none" stroke={col} strokeWidth={u * (4 + p.diameter / 30)} strokeLinecap="round" strokeLinejoin="round" />
-        <text x={mx + nx * u * 9} y={my + ny * u * 9 + u * 4} fontSize={u * 11} textAnchor="end" fill="#0b1d33" stroke="#fff" strokeWidth={u * 4} paintOrder="stroke" fontFamily="IBM Plex Mono, monospace">{p.label} · {mode === 'velocity' ? fmt(r.v) + ' m/s' : 'Ø' + p.diameter}</text>
+        <text x={mx + nx * u * 9} y={my + ny * u * 9 + u * 4} fontSize={u * 11} textAnchor="end" fill="#0b1d33" stroke="#fff" strokeWidth={u * 4} paintOrder="stroke" fontFamily="IBM Plex Mono, monospace">{p.label} · {mode === 'velocity' ? fmt(r.v) + ' m/s' : diaTxt(p.material, p.diameter)}</text>
       </g>; })}
     {project.nodes.map(n => { const p = pts[n.id]; const r = hyd.nodes[n.id]; const col = isSrc(n) ? '#1676C0' : STATUS_COLORS[r.status];
       return <g key={n.id} onClick={() => onSelect && onSelect({ kind: 'node', id: n.id })} style={{ cursor: 'pointer' }}>
@@ -5148,7 +5165,7 @@ function HydraulicWorkspace({ project, setProject, hyd, setSelection, goMap }) {
           <Field label="Faktor jam puncak"><NumField id="s-srpeak" value={s.srPeak} step="0.1" min="1" onChange={v => setS('srPeak', Math.max(1, v))} /></Field>
           <Field label="P minimum di meter (mka)"><NumField id="s-srpmin" value={s.srPmin} step="1" min="0" onChange={v => setS('srPmin', Math.max(0, v))} /></Field>
           <Field label="Pipa dinas"><select id="s-srmat" className="tp-field" value={s.srMat} onChange={e => setS('srMat', e.target.value)}>{Object.entries(MATERIALS).map(([k, m]) => <option key={k} value={k}>{m.short || k}</option>)}</select></Field>
-          <Field label="Ø pipa dinas"><select id="s-srdia" className="tp-field num" value={s.srDia} onChange={e => setS('srDia', +e.target.value)}>{DIAMETERS.filter(d => d <= 50).map(d => <option key={d} value={d}>Ø{d}</option>)}</select></Field>
+          <Field label="Ø pipa dinas"><select id="s-srdia" className="tp-field num" value={s.srDia} onChange={e => setS('srDia', +e.target.value)}>{diaOpts(s.srMat, DIAMETERS.filter(d => d <= 50), s.srDia).map(d => <option key={d} value={d}>{diaOptLabel(s.srMat, d)}</option>)}</select></Field>
           <Field label="Jarak sambung maks. (m)"><NumField id="s-srmax" value={s.srMaxLen} step="10" min="10" onChange={v => setS('srMaxLen', Math.max(10, v))} /></Field>
         </div>
         <div className="mt-3 rounded-md bg-ground p-3 text-[12px] leading-relaxed text-slate-700">
@@ -5194,7 +5211,7 @@ function BoqWorkspace({ project, setProject, boq, rab }) {
       </Card>
       <Card className="xl:col-span-2" title="Volume pekerjaan tanah per diameter" icon="Layers" bodyClass="overflow-x-auto">
         <table className="tp-table"><thead><tr><th>Jenis & diameter</th><th>Segmen</th><th className="r">L netto (m)</th><th className="r">L + waste (m)</th><th className="r">Galian (m³)</th><th className="r">Pasir (m³)</th><th className="r">Urugan kembali (m³)</th></tr></thead>
-          <tbody>{boq.pipeGroups.map(g => <tr key={g.key}><td className="font-semibold">{g.material} Ø{g.diameter} mm</td><td>{g.pipes.join(', ')}</td><td className="r">{fmt(g.length, 2)}</td><td className="r">{fmt(g.lengthTotal, 2)}</td><td className="r">{fmt(g.galian, 3)}</td><td className="r">{fmt(g.pasir, 3)}</td><td className="r">{fmt(g.kembali, 3)}</td></tr>)}
+          <tbody>{boq.pipeGroups.map(g => <tr key={g.key}><td className="font-semibold">{g.material} {diaUnitTxt(g.material, g.diameter)}</td><td>{g.pipes.join(', ')}</td><td className="r">{fmt(g.length, 2)}</td><td className="r">{fmt(g.lengthTotal, 2)}</td><td className="r">{fmt(g.galian, 3)}</td><td className="r">{fmt(g.pasir, 3)}</td><td className="r">{fmt(g.kembali, 3)}</td></tr>)}
             <tr className="font-semibold bg-ground"><td colSpan={2}>Jumlah</td><td className="r">{fmt(boq.totalLength, 2)}</td><td className="r">{fmt(boq.totalLength * boq.waste, 2)}</td><td className="r">{fmt(boq.earth.galian, 3)}</td><td className="r">{fmt(boq.earth.pasir, 3)}</td><td className="r">{fmt(boq.earth.kembali, 3)}</td></tr></tbody></table>
         <div className="px-4 py-2 text-[12px] text-slate-500">Galian = W × H × L · Pasir = W × (alas + Ø + penutup) × L − volume pipa · Urugan kembali = W × (H − zona pasir) × L</div>
         <div className="border-t border-line"><table className="tp-table"><thead><tr><th>Aksesoris & fitting (otomatis dari node)</th><th className="r">Jumlah</th><th>Sat.</th><th>Lokasi node</th></tr></thead>
@@ -5490,7 +5507,7 @@ function SheetLayout({ project, hyd, sheetTotal }) {
       return <g key={p.id}>
         <polyline points={pp.map(q => q.join(',')).join(' ')} fill="none" stroke={assetSt(p) === 'new' ? '#000' : ASSET_COLOR[assetSt(p)]} strokeWidth={0.3 + p.diameter / 250} strokeDasharray={MATERIALS[p.material].dash} strokeLinejoin="round" />
         <g transform={`translate(${mx},${my}) rotate(${ang})`}>
-          <text y={-1.4} fontSize={len > 40 ? 2.1 : 1.7} textAnchor="middle" fontWeight={600}>{p.label} · {p.material} Ø{p.diameter}</text>
+          <text y={-1.4} fontSize={len > 40 ? 2.1 : 1.7} textAnchor="middle" fontWeight={600}>{p.label} · {p.material} {diaTxt(p.material, p.diameter)}</text>
           <text y={3.1} fontSize={len > 40 ? 1.9 : 1.6} textAnchor="middle">L = {fmt(r.length, 1)} m</text>
         </g></g>; })}
     {/* Node */}
@@ -5586,7 +5603,7 @@ function SheetLongSection({ project, hyd, endId, sheetTotal }) {
     {stations.slice(1).map((st, i) => { const prev = stations[i]; return <text key={'d' + i} x={(X(prev.dist) + X(st.dist)) / 2} y={rowY[2] + 6.5} fontSize={1.7} textAnchor="middle">{X(st.dist) - X(prev.dist) > 7 ? fmt(st.dist - prev.dist, 1) : ''}</text>; })}
     {path.segments.map((sg, i) => { const x1 = X(sg.start), x2 = X(sg.end); const y = rowY[8];
       return <g key={'s' + i}><line x1={x1 + 0.6} x2={x2 - 0.6} y1={y + 6.6} y2={y + 6.6} stroke="#0b4fa8" strokeWidth={0.5} />
-        <text x={(x1 + x2) / 2} y={y + 4.2} fontSize={x2 - x1 > 30 ? 2 : 1.6} textAnchor="middle" fontWeight={600}>{x2 - x1 > 14 ? `${sg.pipe.label} ${sg.pipe.material} Ø${sg.pipe.diameter}` : `Ø${sg.pipe.diameter}`}</text></g>; })}
+        <text x={(x1 + x2) / 2} y={y + 4.2} fontSize={x2 - x1 > 30 ? 2 : 1.6} textAnchor="middle" fontWeight={600}>{x2 - x1 > 14 ? `${sg.pipe.label} ${sg.pipe.material} ${diaTxt(sg.pipe.material, sg.pipe.diameter)}` : diaTxt(sg.pipe.material, sg.pipe.diameter)}</text></g>; })}
   </Sheet>;
 }
 
@@ -5659,7 +5676,7 @@ function SheetCrossSection({ project, boq, diameter, sheetTotal }) {
         <text x={tx} y={ty - 2} fontWeight={700} fontSize={2.5}>DATA TEKNIS GALIAN</text>
         {rows.map((r, i) => <g key={i}><rect x={tx} y={ty + i * 5} width={tw} height={5} fill={i % 2 ? '#fff' : '#f3f3f3'} stroke="#000" strokeWidth={0.2} /><text x={tx + 2} y={ty + 3.5 + i * 5}>{r[0]}</text><text x={tx + tw - 2} y={ty + 3.5 + i * 5} textAnchor="end" fontWeight={600}>{r[1]}</text></g>)}
         <text x={rx} y={ty - 2} fontWeight={700} fontSize={2.5}>REKAP VOLUME SELURUH JALUR</text>
-        {[['Jenis / Ø', 'L (m)', 'Galian', 'Pasir', 'Urugan']].concat(boq.pipeGroups.map(g => [`${g.material} Ø${g.diameter}`, fmt(g.length, 1), fmt(g.galian, 2), fmt(g.pasir, 2), fmt(g.kembali, 2)])).concat([['JUMLAH (m³)', fmt(boq.totalLength, 1), fmt(boq.earth.galian, 2), fmt(boq.earth.pasir, 2), fmt(boq.earth.kembali, 2)]]).slice(0, 18).map((r, i, arr) => {
+        {[['Jenis / Ø', 'L (m)', 'Galian', 'Pasir', 'Urugan']].concat(boq.pipeGroups.map(g => [`${g.material} ${diaTxt(g.material, g.diameter)}`, fmt(g.length, 1), fmt(g.galian, 2), fmt(g.pasir, 2), fmt(g.kembali, 2)])).concat([['JUMLAH (m³)', fmt(boq.totalLength, 1), fmt(boq.earth.galian, 2), fmt(boq.earth.pasir, 2), fmt(boq.earth.kembali, 2)]]).slice(0, 18).map((r, i, arr) => {
           const y = ty + i * 4.6; const cw = [44, 35, 35, 35, 35]; let xx = rx;
           return <g key={i}><rect x={rx} y={y} width={184} height={4.6} fill={i === 0 || i === arr.length - 1 ? '#eee' : '#fff'} stroke="#000" strokeWidth={0.2} />
             {r.map((c, j) => { const t = <text key={j} x={j === 0 ? xx + 1.5 : xx + cw[j] - 1.5} y={y + 3.2} textAnchor={j === 0 ? 'start' : 'end'} fontWeight={i === 0 || i === arr.length - 1 ? 700 : 400} fontSize={1.9}>{c}</text>; xx += cw[j]; return t; })}</g>; })}
@@ -6826,8 +6843,8 @@ function BridgeEditor({ s, project, setProject, onDelete, onDuplicate }) {
     {sel('mode', 'Jenis', Object.entries(BR_MODES))}
     {p.mode !== 'road' && sel('obs', 'Rintangan yang diseberangi', Object.entries(BR_OBS))}
     <Field label="Pipa yang melintas" hint="Material & diameter diambil dari pipa di peta; atau isi manual.">
-      <select id="br-pipe" className="tp-field" value={p.pipeId || ''} onChange={e => pickPipe(e.target.value)}><option value="">Isi manual</option>{project.pipes.map(x => <option key={x.id} value={x.id}>{x.label} · {x.material} Ø{x.diameter}</option>)}</select></Field>
-    {!p.pipeId && <div className="grid grid-cols-2 gap-2">{sel('mat', 'Bahan pipa', Object.keys(MATERIALS).map(k => [k, k]))}{sel('dia', 'Diameter', DIAMETERS.map(d => [d, 'Ø' + d]))}</div>}
+      <select id="br-pipe" className="tp-field" value={p.pipeId || ''} onChange={e => pickPipe(e.target.value)}><option value="">Isi manual</option>{project.pipes.map(x => <option key={x.id} value={x.id}>{x.label} · {x.material} {diaTxt(x.material, x.diameter)}</option>)}</select></Field>
+    {!p.pipeId && <div className="grid grid-cols-2 gap-2">{sel('mat', 'Bahan pipa', Object.keys(MATERIALS).map(k => [k, k]))}{sel('dia', 'Diameter', DIAMETERS.map(d => [d, diaOptLabel(p.mat, d)]))}</div>}
     <StructLocFields st={st} setProject={setProject} />
     {p.mode === 'road' ? <><H>Jalan & pipa selubung</H><div className="grid grid-cols-2 gap-2">
       {num('roadW', 'Lebar jalan (m)', 0.5, 2)}{num('zBot', 'Elevasi permukaan jalan (m)', 0.1, 0)}{num('depth', 'Kedalaman tutup (m)', 0.1, 0.6, 'umum ≥ 1,0–1,5 m')}{sel('method', 'Cara pemasangan', [['opencut', 'Galian terbuka'], ['boring', 'Boring / jacking']])}</div></>
@@ -8169,7 +8186,7 @@ function PrintRoot({ mode, project, hyd, boq, rab }) {
     {hyd.warnings.length > 0 && <><h3>Catatan & rekomendasi</h3><ol style={{ margin: 0, paddingLeft: '14pt', fontSize: '9pt' }}>{hyd.warnings.map((w, i) => <li key={i}>{w.text}</li>)}</ol></>}
     <h2 className="page-break">4. Bill of Quantity</h2>
     <table><thead><tr><th>Jenis & Ø</th><th>Segmen</th><th>L netto (m)</th><th>L + waste (m)</th><th>Galian (m³)</th><th>Pasir (m³)</th><th>Urugan kembali (m³)</th></tr></thead>
-      <tbody>{boq.pipeGroups.map(g => <tr key={g.key}><td>{g.material} Ø{g.diameter}</td><td>{g.pipes.join(', ')}</td><td className="r">{fmt(g.length, 2)}</td><td className="r">{fmt(g.lengthTotal, 2)}</td><td className="r">{fmt(g.galian, 3)}</td><td className="r">{fmt(g.pasir, 3)}</td><td className="r">{fmt(g.kembali, 3)}</td></tr>)}
+      <tbody>{boq.pipeGroups.map(g => <tr key={g.key}><td>{g.material} {diaTxt(g.material, g.diameter)}</td><td>{g.pipes.join(', ')}</td><td className="r">{fmt(g.length, 2)}</td><td className="r">{fmt(g.lengthTotal, 2)}</td><td className="r">{fmt(g.galian, 3)}</td><td className="r">{fmt(g.pasir, 3)}</td><td className="r">{fmt(g.kembali, 3)}</td></tr>)}
         <tr className="tot"><td colSpan={2}>Jumlah</td><td className="r">{fmt(boq.totalLength, 2)}</td><td className="r">{fmt(boq.totalLength * boq.waste, 2)}</td><td className="r">{fmt(boq.earth.galian, 3)}</td><td className="r">{fmt(boq.earth.pasir, 3)}</td><td className="r">{fmt(boq.earth.kembali, 3)}</td></tr></tbody></table>
     <table><thead><tr><th>Aksesoris / fitting</th><th>Jumlah</th><th>Sat.</th><th>Lokasi</th></tr></thead>
       <tbody>{boq.fittings.map(f => <tr key={f.key}><td>{f.desc}</td><td className="r">{f.qty}</td><td>{f.unit}</td><td>{f.nodes.join(', ')}</td></tr>)}</tbody></table>
@@ -8421,7 +8438,7 @@ function CoordDialog({ tab, setTab, onClose, project, setProject, field, setSele
             <Field label="Elevasi"><div className="flex gap-1.5"><select id="coord-elevmode" className="tp-field !w-auto" value={elevMode} onChange={e => setElevMode(e.target.value)}><option value="auto">Otomatis (DEM)</option><option value="manual">Manual</option></select>
               {elevMode === 'manual' && <input id="coord-elev" className="tp-field num" inputMode="decimal" value={elev} onChange={e => setElev(e.target.value)} placeholder="mdpl" />}</div></Field>
             {!isSt && kind !== 'reservoir' && kind !== 'borehole' && <Field label="Kebutuhan air (L/dtk)"><input id="coord-demand" className="tp-field num" inputMode="decimal" value={demand} onChange={e => setDemand(e.target.value)} placeholder="0" /></Field>}
-            {!isSt && <div className="sm:col-span-2"><Field label="Sambungkan dengan pipa dari node" hint={`Pipa baru: ${prefs.material} Ø${prefs.diameter} mm. Setelah ditambahkan, titik baru menjadi sambungan berikutnya.`}>
+            {!isSt && <div className="sm:col-span-2"><Field label="Sambungkan dengan pipa dari node" hint={`Pipa baru: ${prefs.material} ${diaUnitTxt(prefs.material, prefs.diameter)}. Setelah ditambahkan, titik baru menjadi sambungan berikutnya.`}>
               <select id="coord-from" className="tp-field" value={from} onChange={e => setFrom(e.target.value)}><option value="">Tidak disambung</option>{project.nodes.map(n => <option key={n.id} value={n.id}>{n.label} · {NODE_TYPES[n.type].label}</option>)}</select></Field></div>}
           </div>
           <div className="flex justify-end gap-2 pt-1"><Btn variant="outline" onClick={onClose}>Selesai</Btn><Btn variant="primary" icon="CirclePlus" disabled={!parsed || !!parsed.error} onClick={addSingle}>Tambah titik</Btn></div>
@@ -8431,7 +8448,7 @@ function CoordDialog({ tab, setTab, onClose, project, setProject, field, setSele
             <textarea id="coord-list" className="tp-field font-mono h-40" value={listTxt} onChange={e => setListTxt(e.target.value)} placeholder={'R2; -6.84010; 107.49950; 840; reservoir\nJ5; -6.84100; 107.50020; 836\nHU3; 48M 777250 9243120; ; hidran\nBC-2; 6°50\'05"S 107°29\'40"E; ; broncaptering'} /></Field>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
             <Field label="Jenis bila kolom jenis kosong"><KindSelect id="list-kind" value={listKind} onChange={setListKind} /></Field>
-            <label className="flex items-center gap-2 pb-1.5"><input id="list-connect" type="checkbox" checked={listConnect} onChange={e => setListConnect(e.target.checked)} />Sambung berurutan dengan pipa {prefs.material} Ø{prefs.diameter}</label>
+            <label className="flex items-center gap-2 pb-1.5"><input id="list-connect" type="checkbox" checked={listConnect} onChange={e => setListConnect(e.target.checked)} />Sambung berurutan dengan pipa {prefs.material} {diaTxt(prefs.material, prefs.diameter)}</label>
           </div>
           {rows.length > 0 && <div className="border border-line rounded-md max-h-48 overflow-auto"><table className="tp-table"><thead><tr><th>Baris</th><th>Label</th><th>Jenis</th><th className="r">Lintang</th><th className="r">Bujur</th><th className="r">Elev</th></tr></thead>
             <tbody>{rows.slice(0, 200).map(r => <tr key={r.line} className={r.error ? 'bg-red-50' : ''}><td>{r.line}</td><td>{r.label || <span className="text-slate-400">otomatis</span>}</td><td>{KIND_LABEL(r.kind)}</td>
@@ -8451,7 +8468,7 @@ function CoordDialog({ tab, setTab, onClose, project, setProject, field, setSele
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
               <label className="flex items-center gap-2"><input id="gpx-wpt" type="checkbox" checked={gOpt.wpt} onChange={e => setGOpt(o => ({ ...o, wpt: e.target.checked }))} />Impor waypoint</label>
               <label className="flex items-center gap-2"><input id="gpx-save" type="checkbox" checked={gOpt.saveTracks} onChange={e => setGOpt(o => ({ ...o, saveTracks: e.target.checked }))} />Tampilkan jejak di peta</label>
-              <label className="flex items-center gap-2"><input id="gpx-pipes" type="checkbox" checked={gOpt.toPipes} onChange={e => setGOpt(o => ({ ...o, toPipes: e.target.checked }))} />Ubah jejak menjadi jalur pipa {prefs.material} Ø{prefs.diameter}</label>
+              <label className="flex items-center gap-2"><input id="gpx-pipes" type="checkbox" checked={gOpt.toPipes} onChange={e => setGOpt(o => ({ ...o, toPipes: e.target.checked }))} />Ubah jejak menjadi jalur pipa {prefs.material} {diaTxt(prefs.material, prefs.diameter)}</label>
               {gOpt.toPipes && isFlex(prefs.material) && <label className="flex items-center gap-2"><input id="gpx-flex" type="checkbox" checked={gOpt.flexCurve} onChange={e => setGOpt(o => ({ ...o, flexCurve: e.target.checked }))} />Pipa fleksibel mengikuti lengkung jejak (node hanya tiap jarak maks.)</label>}
               <label className="flex items-center gap-2"><input id="gpx-ele" type="checkbox" checked={gOpt.useEle} onChange={e => setGOpt(o => ({ ...o, useEle: e.target.checked }))} />Pakai elevasi GPX (selain itu DEM)</label>
             </div>
@@ -9344,7 +9361,7 @@ function NetViewer({ project: full, mobile }) {
   const [sel, setSel] = useState(null); const [fit, setFit] = useState(1);
   const MapC = window.L ? LeafletMap : CanvasMap; const nmap = Object.fromEntries(project.nodes.map(n => [n.id, n]));
   const lenOf = (p) => hyd.pipes[p.id] ? hyd.pipes[p.id].length : 0;
-  const byMat = {}; project.pipes.forEach(p => { const k = `${p.material} Ø${p.diameter} mm`; byMat[k] = (byMat[k] || 0) + lenOf(p); });
+  const byMat = {}; project.pipes.forEach(p => { const k = `${p.material} ${diaUnitTxt(p.material, p.diameter)}`; byMat[k] = (byMat[k] || 0) + lenOf(p); });
   const s = sel && (sel.kind === 'node' ? nmap[sel.id] : project.pipes.find(p => p.id === sel.id));
   const noop = () => {};
   return <div className="h-full flex flex-col lg:flex-row min-h-0">
@@ -9365,7 +9382,7 @@ function NetViewer({ project: full, mobile }) {
         {Object.entries(byMat).sort((a, b) => b[1] - a[1]).map(([k, v]) => <div key={k} className="flex justify-between border-t border-line py-1"><span>{k}</span><span className="num">{fmt(v, 0)} m</span></div>)}</div>
       {s && <div className="rounded-md border border-aqua-200 bg-aqua-50 px-3 py-2">{sel.kind === 'node'
         ? <><b>{s.label}</b> · {(NODE_TYPES[s.type] || {}).label}<div className="text-[12px] text-slate-600 num">{(+s.lat).toFixed(6)}, {(+s.lng).toFixed(6)} · elevasi {fmt(+s.elev, 1)} m</div></>
-        : <><b>{s.label}</b> · {s.material} Ø{s.diameter} mm<div className="text-[12px] text-slate-600 num">{(nmap[s.from] || {}).label} → {(nmap[s.to] || {}).label} · {fmt(lenOf(s), 1)} m</div></>}</div>}
+        : <><b>{s.label}</b> · {s.material} {diaUnitTxt(s.material, s.diameter)}<div className="text-[12px] text-slate-600 num">{(nmap[s.from] || {}).label} → {(nmap[s.to] || {}).label} · {fmt(lenOf(s), 1)} m</div></>}</div>}
       <p className="text-[11.5px] text-slate-500">Analisis, RAB, gambar DED, foto, dan data lain proyek ini hanya dapat dibuka pemilik dan admin. Ketuk titik atau pipa untuk melihat keterangannya.</p>
     </aside>
   </div>;
@@ -10028,6 +10045,8 @@ function App({ user, api }) {
   const readOnly = !!store && project.cloud.ownerUid !== user.uid && !user.admin && !crewEdit;
   const netOnly = readOnly && (!isCrew || !!project.cloud.netOnly);
   const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
+  DIA_UNIT = project.settings && project.settings.diaUnit === 'in' ? 'in' : 'mm';
+  SET_DIA_UNIT = (u) => { if (readOnlyRef.current) return; setProject(p => ({ ...p, settings: { ...p.settings, diaUnit: u } })); };
   if (window.__WASHLY_TEST) window.__WASHLY_TEST.app = { get: () => projectRef.current, set: (u) => setProject(u) };
   const history = useRef([]); const [histLen, setHistLen] = useState(0);
   const officerRef = useRef(null);
